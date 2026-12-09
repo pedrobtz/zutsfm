@@ -1,4 +1,4 @@
-# zutsfm 0.1.0
+# zutsfm (development version)
 
 * Initial version.
 * Renamed from zukzeit to zutsfm before any CRAN release. Function,

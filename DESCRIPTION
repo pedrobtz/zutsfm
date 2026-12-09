@@ -1,6 +1,6 @@
 Package: zutsfm
 Title: Native Time-Series Foundation Models
-Version: 0.1.0
+Version: 0.0.0.9000
 Authors@R: c(
     person("Pedro", "Botz", , "pedrobtz@gmail.com", role = c("aut", "cre", "cph")),
     person("Google", "LLC", role = c("cph", "ctb"),
