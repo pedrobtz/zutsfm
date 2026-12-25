@@ -45,6 +45,48 @@ toto_weight_map <- function(config) {
   ))
 }
 
+# Each tensor's shape, as the checkpoint stores it: row-major, so a linear
+# weight is [out, in], and the two residual gains per layer are 0-d scalars,
+# integer(). Derived from the validated configuration, in the order of
+# toto_weight_map(); toto_zulm_store() checks every tensor against it before
+# it declares a parameter (#50).
+toto_expected_state_spec <- function(config) {
+  d <- as.integer(config$d_model)
+  patch <- as.integer(config$patch_size)
+  heads <- as.integer(config$num_heads)
+  qk <- heads * as.integer(config$qk_dim)
+  v <- heads * as.integer(config$v_dim)
+  ff <- as.integer(config$d_ff)
+  quantiles <- length(config$quantiles)
+  # The patch embedding and the output head are residual MLPs whose hidden
+  # width is fixed at four times the model width; the config does not
+  # record it.
+  hidden <- 4L * d
+  mlp <- function(prefix, n_in, n_out) {
+    stats::setNames(
+      list(c(hidden, n_in), hidden, c(n_out, hidden), n_out, c(n_out, n_in), n_out),
+      paste0(prefix, c(".linear1.weight", ".linear1.bias", ".linear2.weight",
+                       ".linear2.bias", ".skip_proj.weight", ".skip_proj.bias"))
+    )
+  }
+  # The patch embedding reads each value and its unobserved flag.
+  spec <- mlp("patch_proj", 2L * patch, d)
+  for (idx in seq_len(as.integer(config$num_layers)) - 1L) {
+    layer <- stats::setNames(
+      list(c(2L * qk + v, d), 2L * qk + v, c(d, v), d, as.integer(config$qk_dim),
+           integer(), integer(), c(2L * ff, d), c(d, ff)),
+      paste0(sprintf("transformer.layers.%d", idx), c(
+        ".attn.in_proj.weight", ".attn.in_proj.bias", ".attn.out_proj.weight",
+        ".attn.out_proj.bias", ".attn._pds.per_dim_scale", ".attn_tau",
+        ".mlp_tau", ".ffn.fc1.weight", ".ffn.fc2.weight"
+      ))
+    )
+    spec <- c(spec, layer)
+  }
+  # The head emits every trained quantile for each value of the next patch.
+  c(spec, mlp("output_head.param_projection.proj", d, patch * quantiles))
+}
+
 # The u-muP primitives that R/toto-zulm.R composes follow the reference's
 # `dd_unit_scaling`: those factors apply at inference, not just training, and
 # nothing in the state dict hints at them, so a port that treats `uu.Linear`

@@ -22,7 +22,7 @@ cache_test_record <- function(model_id) {
 }
 
 with_cache_test_loader <- function(code) {
-  records <- list(cache_test_record("fixture/a"), cache_test_record("fixture/b"))
+  records <- lapply(c("fixture/a", "fixture/b", "fixture/c"), cache_test_record)
   builds <- 0L
   constructor <- function(config, weights) {
     builds <<- builds + 1L
@@ -76,4 +76,22 @@ zuk_test_safetensors <- function(path) {
   zulm::zl_param(p, "weight", 1L, init = zulm::zl_init_ones())
   zulm::zl_save_safetensors(p, path)
   invisible(path)
+}
+
+# Upstream error text that cli would read as a glue template if it were
+# passed as a message bullet (#51): one expression that would run, and one
+# brace that would not parse. The expression sets ZUK_TEST_EVAL, so a test
+# can tell whether it ran.
+hostile_upstream_text <- function() {
+  c(eval = "bad {Sys.setenv(ZUK_TEST_EVAL = 'ran')} text", unbalanced = "bad { text")
+}
+
+expect_not_evaluated <- function() {
+  expect_identical(Sys.getenv("ZUK_TEST_EVAL", "unset"), "unset")
+}
+
+# The model ids that hold a resident handle, in order.
+resident_ids <- function() {
+  status <- zuk_cache_status()
+  sort(status$model_id[status$resident])
 }

@@ -158,3 +158,41 @@ test_that("TimesFM rejects missing weights and incompatible variants", {
   )
   expect_identical(error$tensor, "config.json")
 })
+
+test_that("every pinned TimesFM config field is refused when perturbed alone", {
+  # The constructor validates the config before it asks for weights, so a
+  # perturbation that passed would be refused for the missing weights
+  # instead, with no tensor named (#71).
+  config <- timesfm_test_config()
+  perturbations <- list(
+    list("hidden_size", 640L), list("intermediate_size", 2560L),
+    list("head_dim", 64L), list("num_attention_heads", 8L),
+    list("num_hidden_layers", 10L), list("patch_length", 16L),
+    list("horizon_length", 64L), list("quantile_horizon_length", 512L),
+    list("context_length", 8192L), list("context_length", 16384.5),
+    list("hidden_size", "1280"), list("quantiles", c(0.1, 0.5, 0.9)),
+    list("quantiles", "0.1"), list("rms_norm_eps", 1e-5), list("rms_norm_eps", 0),
+    list("rms_norm_eps", -1e-6), list("rms_norm_eps", "1e-6"),
+    list("rms_norm_eps", c(1e-6, 1e-6))
+  )
+  for (perturbation in perturbations) {
+    field <- perturbation[[1]]
+    info <- paste(field, "=", deparse(perturbation[[2]]))
+    variant <- config
+    variant[[field]] <- perturbation[[2]]
+    error <- expect_error(timesfm_constructor(variant),
+                          class = "zuk_error_checkpoint", info = info)
+    expect_identical(error$tensor, "config.json", info = info)
+  }
+})
+
+test_that("a TimesFM config field left out takes its pinned value", {
+  # The inference code reads these fields directly, so validation hands it
+  # the pinned value rather than a NULL (#71).
+  config <- timesfm_test_config()
+  fields <- c("hidden_size", "intermediate_size", "head_dim", "num_attention_heads",
+              "num_hidden_layers", "patch_length", "horizon_length",
+              "quantile_horizon_length", "context_length", "quantiles", "rms_norm_eps")
+  validated <- validate_timesfm_config(config[setdiff(names(config), fields)])
+  expect_identical(validated[fields], config[fields])
+})

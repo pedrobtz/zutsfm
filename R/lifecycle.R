@@ -51,10 +51,12 @@ zuk_hub_download_file <- function(record, file, progress) {
       revision = record$revision
     ),
     error = function(e) {
+      # Interpolated as data, never read as a cli template (#51).
+      reason <- conditionMessage(e)
       zuk_abort_download(
         c(
           "Could not download checkpoint file {.file {file}}.",
-          "x" = conditionMessage(e)
+          "x" = "{reason}"
         ),
         model_id = record$model_id,
         revision = record$revision,
@@ -170,16 +172,19 @@ zuk_load_state_dict <- function(path, record, config = NULL) {
   state <- tryCatch(
     zulm::zl_safetensors_read(path),
     error = function(e) {
+      # zulm quotes the file's header, tensor names included, so its message
+      # is interpolated as data, never read as a cli template (#51).
+      reason <- conditionMessage(e)
       zuk_abort_checkpoint(
         c(
           "Could not load the checkpoint tensors.",
-          "x" = conditionMessage(e)
+          "x" = "{reason}"
         ),
         model_id = record$model_id %||% NA_character_,
         revision = record$revision %||% NA_character_,
         tensor = "model.safetensors",
         expected = "a valid safetensors file",
-        actual = conditionMessage(e)
+        actual = reason
       )
     }
   )
@@ -192,6 +197,22 @@ zuk_load_state_dict <- function(path, record, config = NULL) {
       tensor = "model.safetensors",
       expected = "named arrays",
       actual = names(state)
+    )
+  }
+  # Every architecture computes in doubles. zulm returns integer storage for
+  # an I32 tensor, and a header flipped from F32 to I32 keeps the file size,
+  # so the size check cannot see it; the tensor would load and be read as
+  # integers (#68).
+  storage <- vapply(state, typeof, character(1))
+  if (!all(storage == "double")) {
+    bad <- names(state)[storage != "double"][[1]]
+    zuk_abort_checkpoint(
+      "Checkpoint tensor {.val {bad}} is not stored as floating point.",
+      model_id = record$model_id %||% NA_character_,
+      revision = record$revision %||% NA_character_,
+      tensor = bad,
+      expected = "double",
+      actual = storage[[bad]]
     )
   }
   state
@@ -221,8 +242,11 @@ zuk_handle_key <- function(model_id, revision, device, options) {
 
 zuk_max_loaded_models <- function() {
   value <- getOption("zuk.max_loaded_models", 1L)
+  # Bounded at the integer range: as.integer() would turn a larger whole
+  # number into NA, with a warning, and the cache trim then fails unclassed.
   if (length(value) != 1L || !is.numeric(value) || is.na(value) ||
-      !is.finite(value) || value < 0 || value != floor(value)) {
+      !is.finite(value) || value < 0 || value != floor(value) ||
+      value > .Machine$integer.max) {
     zuk_abort_capability(
       "Option {.code zuk.max_loaded_models} must be one non-negative integer.",
       capability = "resident_cache_size",
