@@ -4,8 +4,13 @@
 * Toto 2.0 4M runs on zulm, the portfolio's native tensor runtime: its
   weights are read and its network runs without LibTorch. zulm is CPU-only,
   so a Toto handle is always on the CPU, and an explicit accelerator
-  request falls back to it with a warning. TimesFM and Chronos-2 still run
-  on `torch` until they move.
+  request falls back to it with a warning. TimesFM still runs on `torch`
+  until it moves.
+* Chronos-2 runs on zulm too, for both `amazon/chronos-2` and
+  `autogluon/chronos-2-small`: every input mode, multivariate targets and
+  past and known-future covariates included, matches the pinned reference
+  without LibTorch, and its handle is always on the CPU. zulm computes on
+  one thread unless told otherwise; `zulm::zl_threads()` sets more.
 * `zuk_download()`, and with it `zuk_pretrained()`, no longer refuses every
   checkpoint on Windows as the wrong size. hfhub caches files as symlinks,
   and the size check measured the link rather than the file (#41).

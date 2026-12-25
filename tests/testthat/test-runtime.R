@@ -2,10 +2,10 @@
 # zulm, the device a zulm port resolves to, and the loader that reads a
 # zulm port's weights without torch. None of it needs a checkpoint.
 
-test_that("Toto runs on zulm and the other ports on torch until they move", {
+test_that("Toto and Chronos-2 run on zulm and TimesFM on torch until it moves", {
   expect_identical(zuk_arch_runtime("toto2"), "zulm")
+  expect_identical(zuk_arch_runtime("chronos2"), "zulm")
   expect_identical(zuk_arch_runtime("timesfm"), "torch")
-  expect_identical(zuk_arch_runtime("chronos2"), "torch")
   expect_identical(zuk_arch_runtime(NULL), "torch")
   # Every zulm architecture is a registered one, so the switch cannot name
   # a port that does not exist.

@@ -1,12 +1,13 @@
 # Which tensor runtime each native port runs on.
 #
 # zutsfm's runtime is zulm (zulm's design, D33): it drops `torch` before
-# 0.1.0, one port at a time. Toto moved in Stage 8; Chronos-2 and TimesFM
-# follow in Stages 9 and 10, and Stage 11 removes `torch` and this switch
-# with it. Until then the architecture decides, so a Toto handle needs no
-# LibTorch at any step: its weights are read by zulm and it runs on zulm.
+# 0.1.0, one port at a time. Toto moved in Stage 8 and Chronos-2 in Stage
+# 9; TimesFM follows in Stage 10, and Stage 11 removes `torch` and this
+# switch with it. Until then the architecture decides, so a Toto or
+# Chronos-2 handle needs no LibTorch at any step: its weights are read by
+# zulm and it runs on zulm.
 
-zuk_zulm_architectures <- function() "toto2"
+zuk_zulm_architectures <- function() c("toto2", "chronos2")
 
 zuk_arch_runtime <- function(architecture) {
   if (length(architecture) == 1L && architecture %in% zuk_zulm_architectures()) {

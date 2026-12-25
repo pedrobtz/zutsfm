@@ -1,8 +1,8 @@
 # zutsfm's model gates beyond R CMD check (CLAUDE.md, "Testing"): the suite
 # with the LibTorch runtime installed, so the native ports execute rather
 # than skip, numerical parity against the committed fixtures with the
-# real, revision-pinned checkpoints, and Toto's parity on zulm without
-# LibTorch on every OS.
+# real, revision-pinned checkpoints, and the parity of the ports on zulm
+# (Toto and Chronos-2) without LibTorch on every OS.
 #
 # These are the package's own jobs because r-actions has no input for them:
 # nothing installs LibTorch after the dependencies (`pre-install` runs before
@@ -127,15 +127,17 @@ jobs:
           ZUK_RUN_CHECKPOINT_TEST: toto2
         run: Rscript -e 'pkgload::load_all("."); testthat::test_local(".", stop_on_failure = TRUE)'
 
-  # Toto 2.0 4M on zulm, with no LibTorch, on the OS and R versions of
+  # The ports on zulm, with no LibTorch, on the OS and R versions of
   # r-actions' full `runners`: the committed golden fixtures replayed
-  # against the real 16 MB checkpoint (roadmap, Stage 8). Full profile only
-  # (ci.md, "slow extras": a replay on a second OS), so the weekly schedule
-  # checks main on every leg, and a dispatch or a `full-ci` pull request
-  # adds one macOS and one Windows job, ci.md's limit. Quick pull requests
-  # get the same replay on Linux from parity-small.
+  # against the real checkpoints, Toto 2.0 4M (16 MB, roadmap Stage 8) and
+  # both Chronos-2 checkpoints (590 MB, Stage 9). Full profile only (ci.md,
+  # "slow extras": a replay on a second OS), so the weekly schedule checks
+  # main on every leg, and a dispatch or a `full-ci` pull request adds one
+  # macOS and one Windows job, ci.md's limit. Quick pull requests get
+  # Toto's replay on Linux from parity-small; Chronos-2's checkpoints are
+  # too large for every push.
   parity-zulm:
-    name: Toto parity on zulm, ${{ matrix.config.os }} (${{ matrix.config.r }})
+    name: zulm parity (Toto, Chronos-2), ${{ matrix.config.os }} (${{ matrix.config.r }})
     needs: changes
     if: ${{ !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.docs-only != 'true' && needs.changes.outputs.profile == 'full' }}
     runs-on: ${{ matrix.config.os }}
@@ -158,31 +160,43 @@ jobs:
           r-version: ${{ matrix.config.r }}
           use-public-rspm: true
 
-      # zulm and zurand come from GitHub through Remotes.
+      # zulm and zurand come from GitHub through Remotes. The library cache
+      # is this job's own: setup-r-dependencies keys it on the OS, R and the
+      # lockfile only, and the other jobs' torch::install_torch() writes
+      # LibTorch into the torch package, so a shared cache carried LibTorch
+      # here and failed the assertion below.
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           extra-packages: any::testthat, any::pkgload
           needs: check
+          cache-version: no-libtorch
 
-      - name: Cache the pinned Toto checkpoint
+      # Keyed on every pinned revision the job reads, so bumping one
+      # invalidates the cache by construction.
+      - name: Cache the pinned Toto and Chronos-2 checkpoints
         uses: actions/cache@v6
         with:
           path: ~/.cache/huggingface
-          key: hf-toto-8306a9801cf98c0f5ffe4b2dcc8f496e616d84d9
+          key: >-
+            hf-toto-8306a9801cf98c0f5ffe4b2dcc8f496e616d84d9
+            -chronos2-29ec3766d36d6f73f0696f85560a422f50e8498c
+            -chronos2small-ddec01313e50b6bc58ebaa92ede81bc24a3d9f9a
 
       - name: zulm and its build
         run: Rscript -e 'print(c(zulm = as.character(packageVersion("zulm")), unlist(zulm::zulm_info()[c("variant", "ggml_version")])))'
 
       # The assertion is the point of the job: the torch R package is
-      # installed, as an Import, but its LibTorch runtime is not, and Toto
-      # must not need it. The test file fetches the checkpoint itself.
-      - name: Toto parity and conformance on zulm, without LibTorch
+      # installed, as an Import, but its LibTorch runtime is not, and
+      # neither port may need it. The test files fetch the checkpoints.
+      - name: Toto and Chronos-2 parity and conformance on zulm, without LibTorch
         env:
-          ZUK_RUN_CHECKPOINT_TEST: toto2
+          ZUK_RUN_CHECKPOINT_TEST: toto2,chronos2
         run: |
           stopifnot(!torch::torch_is_installed())
           pkgload::load_all(".")
-          testthat::test_file("tests/testthat/test-parity-toto.R", stop_on_failure = TRUE)
+          for (file in c("test-parity-toto.R", "test-parity-chronos2.R")) {
+            testthat::test_file(file.path("tests/testthat", file), stop_on_failure = TRUE)
+          }
         shell: Rscript {0}
 
   # The full numerical-parity gate: replay every committed golden fixture

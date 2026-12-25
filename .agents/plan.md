@@ -34,7 +34,7 @@ parity against a pinned upstream implementation.
 2. **Native execution.** Supported architectures execute on zulm without
    Python, Brulee, or LibTorch at runtime (zulm's design, D33). Brulee
    remains useful prior art, not a backend. Until the roadmap's Stage 11,
-   TimesFM and Chronos-2 still run on R `torch`; Toto runs on zulm.
+   TimesFM still runs on R `torch`; Toto and Chronos-2 run on zulm.
 3. **Truthful metadata.** Capability and catalogue entries describe executable
    behaviour at immutable checkpoint revisions.
 4. **Quantiles first.** Contract v1 returns an `h` by `q` quantile matrix.
