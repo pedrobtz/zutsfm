@@ -208,3 +208,19 @@ test_that("an unseeded session is left unseeded", {
   suppressMessages(zuk_check_architecture(arch, error = FALSE))
   expect_false(exists(".Random.seed", envir = globalenv(), inherits = FALSE))
 })
+
+test_that("a constructor's error text is reported as data, never evaluated", {
+  # The harness quotes each failed check's message, which can be an
+  # architecture's own error text, so cli must not read it as a template
+  # (#51).
+  withr::local_envvar(ZUK_TEST_EVAL = NA)
+  for (text in hostile_upstream_text()) {
+    broken <- function(config, weights) stop(text)
+    error <- expect_error(zuk_check_architecture(broken, error = TRUE),
+                          class = "zuk_error_contract")
+    expect_match(conditionMessage(error), text, fixed = TRUE)
+    expect_warning(zuk_check_architecture(broken, error = FALSE),
+                   class = "rlang_warning")
+    expect_not_evaluated()
+  }
+})

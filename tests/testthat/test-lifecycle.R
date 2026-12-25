@@ -210,3 +210,69 @@ test_that("a manifest file that hfhub linked into its blobs is sized at the blob
   expect_s3_class(error, "zuk_error_checkpoint")
   expect_identical(as.numeric(error$actual), 64)
 })
+
+test_that("a config.json parse error is reported as data, never evaluated", {
+  # jsonlite quotes the offending text in its message, and cli would read
+  # that message as a glue template (#51).
+  withr::local_envvar(ZUK_TEST_EVAL = NA)
+  record <- cache_test_record("fixture/a")
+  config <- withr::local_tempfile(fileext = ".json")
+  texts <- c(
+    eval = paste0('{"', strrep("a", 60), '": 1, x{Sys.setenv(ZUK_TEST_EVAL=1)}}'),
+    unbalanced = '{"a": }'
+  )
+  for (text in texts) {
+    writeLines(text, config)
+    error <- expect_error(
+      zuk_resolve_config("fixture/a", record$revision,
+                         paths = c(config.json = config), record = record),
+      class = "zuk_error_checkpoint"
+    )
+    expect_identical(error$tensor, "config.json")
+    expect_not_evaluated()
+  }
+})
+
+test_that("a safetensors read error is reported as data, never evaluated", {
+  withr::local_envvar(ZUK_TEST_EVAL = NA)
+  path <- withr::local_tempfile(fileext = ".safetensors")
+  zuk_test_safetensors(path)
+  record <- cache_test_record("fixture/a")
+  for (text in hostile_upstream_text()) {
+    local_mocked_bindings(
+      zl_safetensors_read = function(path) stop(text),
+      .package = "zulm"
+    )
+    error <- expect_error(zuk_load_state_dict(path, record, list()),
+                          class = "zuk_error_checkpoint")
+    expect_identical(error$tensor, "model.safetensors")
+    expect_identical(error$actual, text)
+    expect_not_evaluated()
+  }
+})
+
+test_that("a Hub download error is reported as data, never evaluated", {
+  withr::local_envvar(ZUK_TEST_EVAL = NA)
+  record <- cache_test_record("fixture/a")
+  local_mocked_bindings(zuk_catalogue_records = function() list(record))
+  for (text in hostile_upstream_text()) {
+    local_mocked_bindings(hub_download = function(...) stop(text), .package = "hfhub")
+    error <- expect_error(zuk_download("fixture/a", progress = FALSE),
+                          class = "zuk_error_download")
+    expect_identical(conditionMessage(error$parent), text)
+    expect_not_evaluated()
+  }
+})
+
+test_that("a failed parsnip registration warns with its error as data", {
+  skip_if_not_installed("parsnip")
+  withr::local_envvar(ZUK_TEST_EVAL = NA)
+  for (text in hostile_upstream_text()) {
+    local_mocked_bindings(make_zuk_reg = function() stop(text))
+    expect_warning(
+      zutsfm:::.onLoad(NULL, "zutsfm"),
+      class = "rlang_warning"
+    )
+    expect_not_evaluated()
+  }
+})

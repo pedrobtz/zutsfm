@@ -361,9 +361,13 @@ finish_check <- function(checks, error) {
     return(invisible(report))
   }
 
+  # A check's message can quote an architecture's own error text, so each
+  # bullet interpolates its text as data rather than being read as a cli
+  # template, which would evaluate any `{...}` in it (#51).
+  reasons <- sprintf("%s: %s", failed$name, failed$message)
   bullets <- stats::setNames(
-    sprintf("%s: %s", failed$name, failed$message),
-    rep("x", nrow(failed))
+    sprintf("{reasons[[%d]]}", seq_along(reasons)),
+    rep("x", length(reasons))
   )
   msg <- c(
     "Architecture violates the zutsfm contract ({nrow(failed)} of {nrow(report)} check{?s} failed).",

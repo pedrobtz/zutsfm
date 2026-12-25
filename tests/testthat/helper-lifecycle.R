@@ -77,3 +77,15 @@ zuk_test_safetensors <- function(path) {
   zulm::zl_save_safetensors(p, path)
   invisible(path)
 }
+
+# Upstream error text that cli would read as a glue template if it were
+# passed as a message bullet (#51): one expression that would run, and one
+# brace that would not parse. The expression sets ZUK_TEST_EVAL, so a test
+# can tell whether it ran.
+hostile_upstream_text <- function() {
+  c(eval = "bad {Sys.setenv(ZUK_TEST_EVAL = 'ran')} text", unbalanced = "bad { text")
+}
+
+expect_not_evaluated <- function() {
+  expect_identical(Sys.getenv("ZUK_TEST_EVAL", "unset"), "unset")
+}

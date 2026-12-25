@@ -51,10 +51,12 @@ zuk_hub_download_file <- function(record, file, progress) {
       revision = record$revision
     ),
     error = function(e) {
+      # Interpolated as data, never read as a cli template (#51).
+      reason <- conditionMessage(e)
       zuk_abort_download(
         c(
           "Could not download checkpoint file {.file {file}}.",
-          "x" = conditionMessage(e)
+          "x" = "{reason}"
         ),
         model_id = record$model_id,
         revision = record$revision,
@@ -170,16 +172,19 @@ zuk_load_state_dict <- function(path, record, config = NULL) {
   state <- tryCatch(
     zulm::zl_safetensors_read(path),
     error = function(e) {
+      # zulm quotes the file's header, tensor names included, so its message
+      # is interpolated as data, never read as a cli template (#51).
+      reason <- conditionMessage(e)
       zuk_abort_checkpoint(
         c(
           "Could not load the checkpoint tensors.",
-          "x" = conditionMessage(e)
+          "x" = "{reason}"
         ),
         model_id = record$model_id %||% NA_character_,
         revision = record$revision %||% NA_character_,
         tensor = "model.safetensors",
         expected = "a valid safetensors file",
-        actual = conditionMessage(e)
+        actual = reason
       )
     }
   )
