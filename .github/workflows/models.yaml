@@ -61,10 +61,12 @@ jobs:
           r-version: release
           use-public-rspm: true
 
+      # A library cache of its own, as in the parity job below.
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           extra-packages: any::testthat, any::pkgload
           needs: check
+          cache-version: no-torch
 
       - name: Cache the pinned Toto checkpoint
         uses: actions/cache@v6
@@ -117,11 +119,15 @@ jobs:
           r-version: ${{ matrix.config.r }}
           use-public-rspm: true
 
-      # zulm and zurand come from GitHub through Remotes.
+      # zulm and zurand come from GitHub through Remotes. The library cache
+      # is versioned: setup-r-dependencies restores the newest cache whose
+      # key shares the OS and R prefix when the lockfile changes, and every
+      # cache from before Stage 11 holds torch, some with LibTorch inside.
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           extra-packages: any::testthat, any::pkgload
           needs: check
+          cache-version: no-torch
 
       # Keyed on every pinned revision, so bumping any checkpoint invalidates
       # the cache by construction. All four must appear here: naming only
@@ -144,7 +150,8 @@ jobs:
       - name: Prefetch the checkpoints
         run: Rscript -e 'pkgload::load_all("."); for (id in zuk_models()$model_id) zuk_download(id)'
 
-      # The assertion is part of the gate: no dependency brings R torch in.
+      # The assertions are part of the gate: no dependency brings R torch
+      # in, and nothing the suite runs loads it.
       - name: Run the checkpoint-gated suite, without torch
         env:
           ZUK_RUN_CHECKPOINT_TEST: "true"
@@ -152,4 +159,5 @@ jobs:
           stopifnot(!nzchar(system.file(package = "torch")))
           pkgload::load_all(".")
           testthat::test_local(".", stop_on_failure = TRUE)
+          stopifnot(!"torch" %in% loadedNamespaces())
         shell: Rscript {0}
