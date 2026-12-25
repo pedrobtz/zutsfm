@@ -28,9 +28,9 @@ toto_config_value <- function(config, name, default) {
 # value and validates that this is the configuration the port was written for.
 toto_context_length <- function(config) {
   patch <- as.integer(config$patch_size %||% 32L)
-  ratio <- as.numeric(config$residual_attn_ratio %||% NA_real_)
+  ratio <- config$residual_attn_ratio
   expected <- sqrt(128 / log(128))
-  if (!isTRUE(all.equal(ratio, expected))) {
+  if (!is.numeric(ratio) || !isTRUE(all.equal(as.numeric(ratio), expected))) {
     zuk_abort_checkpoint(
       c(
         "This Toto checkpoint variant is not compatible with the native port.",
@@ -86,9 +86,16 @@ validate_toto_config <- function(config) {
     logical(1)
   )]
   bad_flags <- names(flags)[!vapply(flags, isTRUE, logical(1))]
-  quantiles <- as.numeric(config$quantiles %||% seq(0.1, 0.9, by = 0.1))
-  if (length(wrong) || length(bad_flags) ||
-      !isTRUE(all.equal(quantiles, seq(0.1, 0.9, by = 0.1)))) {
+  # Pinned numbers that change the arithmetic but no shape (#67): the RMS
+  # norm's epsilon and the trained quantile grid.
+  pinned <- list(norm_eps = 1e-4, quantiles = seq(0.1, 0.9, by = 0.1))
+  numbers <- lapply(names(pinned), function(name) config[[name]] %||% pinned[[name]])
+  names(numbers) <- names(pinned)
+  bad_numbers <- names(pinned)[!vapply(names(pinned), function(name) {
+    is.numeric(numbers[[name]]) &&
+      isTRUE(all.equal(as.numeric(numbers[[name]]), pinned[[name]]))
+  }, logical(1))]
+  if (length(wrong) || length(bad_flags) || length(bad_numbers)) {
     zuk_abort_checkpoint(
       c(
         "This Toto checkpoint variant is not compatible with the native port.",
@@ -97,10 +104,14 @@ validate_toto_config <- function(config) {
       model_id = config$model_id %||% NA_character_,
       revision = config$revision %||% NA_character_,
       tensor = "config.json",
-      expected = c(expected, list(quantiles = seq(0.1, 0.9, by = 0.1))),
-      actual = c(actual, list(quantiles = quantiles, flags = bad_flags))
+      expected = c(expected, pinned),
+      actual = c(actual, numbers, list(flags = bad_flags))
     )
   }
+  # The graph reads these fields, so a field left out takes its pinned value
+  # rather than reaching the graph as NULL.
+  config[names(actual)] <- actual
+  config[names(pinned)] <- lapply(numbers, as.numeric)
   invisible(config)
 }
 
@@ -128,9 +139,8 @@ toto_capabilities <- function(config) {
 
 toto_constructor <- function(config, weights = NULL) {
   zuk_require_namespace("zulm", reason = "It is the tensor runtime for native Toto inference.")
-  config$quantiles <- as.numeric(config$quantiles %||% seq(0.1, 0.9, by = 0.1))
+  config <- validate_toto_config(config)
   config$context_length <- toto_context_length(config)
-  validate_toto_config(config)
   if (is.null(weights)) {
     zuk_abort_checkpoint(
       "Native Toto construction requires checkpoint weights.",
@@ -141,6 +151,9 @@ toto_constructor <- function(config, weights = NULL) {
     )
   }
   runtime <- toto_zulm_runtime(config, weights)
+  # The store holds f32 copies; the double arrays are not needed again, and
+  # the closures below would otherwise keep them alive beside it (#60).
+  weights <- NULL
   # zulm is CPU-only, and zuk_pretrained() resolves every device request to
   # the CPU (zuk_resolve_device()), so the handle records the device it runs on.
   device <- "cpu"

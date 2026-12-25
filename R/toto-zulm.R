@@ -27,6 +27,31 @@ toto_zulm_store <- function(weights, config) {
       actual = names(weights)
     )
   }
+  # Every shape is checked before any parameter is declared: a store built
+  # from a tensor of the wrong shape loads, and fails only at forecast time
+  # with a zulm shape error (#50). zulm reads a row-major [out, in] tensor
+  # as the array c(in, out), and a 0-d scalar as a length-one vector.
+  spec <- toto_expected_state_spec(config)
+  for (name in names(spec)) {
+    value <- weights[[name]]
+    expected <- as.integer(spec[[name]])
+    actual <- if (is.null(dim(value))) length(value) else rev(as.integer(dim(value)))
+    fits <- if (length(expected)) identical(actual, expected) else
+      is.null(dim(value)) && length(value) == 1L
+    if (!is.double(value) || !fits) {
+      zuk_abort_checkpoint(
+        c(
+          "Tensor {.val {name}} is incompatible with the pinned Toto layout.",
+          "i" = "Expected shape {.val {expected}} of doubles; got shape {.val {actual}} of type {.cls {typeof(value)}}."
+        ),
+        model_id = config$model_id %||% NA_character_,
+        revision = config$revision %||% NA_character_,
+        tensor = name,
+        expected = list(shape = expected, type = "double"),
+        actual = list(shape = actual, type = typeof(value))
+      )
+    }
+  }
   # arrays in zulm's layout, as zulm::zl_safetensors_read() returns them
   w <- weights
   names(w) <- unname(map[names(w)])
