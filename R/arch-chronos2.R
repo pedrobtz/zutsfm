@@ -144,6 +144,10 @@ chronos2_constructor <- function(config, weights = NULL) {
     )
   }
   runtime <- chronos2_zulm_runtime(config, weights)
+  # The store holds f32 copies; the double arrays are not needed again, and
+  # the closures below would otherwise keep them alive (213 MB for
+  # chronos-2-small).
+  weights <- NULL
   # zulm is CPU-only, and zuk_pretrained() resolves every device request to
   # the CPU (zuk_resolve_device()), so the handle records the device it runs on.
   device <- "cpu"

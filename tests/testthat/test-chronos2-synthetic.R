@@ -164,3 +164,12 @@ test_that("a forecast does not depend on its neighbours' horizons", {
   expect_equal(together[[1]], task_a[[1]], tolerance = 1e-5)
   expect_equal(together[[2]], task_b[[1]], tolerance = 1e-5)
 })
+
+test_that("the handle keeps no copy of the double-precision weights", {
+  # The store holds float32 copies; a live `weights` binding in the closures
+  # kept the 213 MB doubles of chronos-2-small resident beside them (#60).
+  model <- chronos2_synthetic_model()
+  for (fn in list(model$predict_fn, model$predict_batch_fn)) {
+    expect_null(environment(fn)$weights)
+  }
+})
