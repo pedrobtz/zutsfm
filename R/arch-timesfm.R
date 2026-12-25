@@ -110,8 +110,8 @@ timesfm_constructor <- function(config, weights = NULL) {
   # The store holds f32 copies; the double arrays are not needed again, and
   # the closures below would otherwise keep all 1.85 GB of them alive.
   weights <- NULL
-  # zulm is CPU-only, and zuk_pretrained() resolves a zulm port's device to
-  # the CPU (R/runtime.R), so the handle records the device it runs on.
+  # zulm is CPU-only, and zuk_pretrained() resolves every device request to
+  # the CPU (zuk_resolve_device()), so the handle records the device it runs on.
   device <- "cpu"
   config$device <- device
   caps <- timesfm_capabilities(config)

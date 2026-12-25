@@ -34,38 +34,46 @@ test_that("the zulm store refuses a checkpoint that is not the pinned layout", {
   expect_error(timesfm_zulm_store(unname(weights), config), class = "zuk_error_checkpoint")
 })
 
-test_that("a safetensors file loads to a complete named R torch state dict", {
-  skip_if_no_torch()
-  path <- tempfile(fileext = ".safetensors")
-  safetensors::safe_save_file(
-    list(
-      "block.weight" = torch::torch_ones(c(2, 3)),
-      "block.bias" = torch::torch_zeros(2)
-    ),
-    path
-  )
-  record <- list(model_id = "fixture/model", revision = "abc", architecture = "fixture")
+test_that("a checkpoint's weights are read by zulm, as arrays in its layout", {
+  path <- withr::local_tempfile(fileext = ".safetensors")
+  p <- zulm::zl_params()
+  zulm::zl_param(p, "w", c(3L, 2L), init = zulm::zl_init_zeros())
+  zulm::zl_param_set(p, "w", matrix(c(1, 2, 3, 4, 5, 6), 3L))
+  zulm::zl_param(p, "b", 2L, init = zulm::zl_init_zeros())
+  zulm::zl_param_set(p, "b", c(-1, 1))
+  zulm::zl_save_safetensors(p, path)
+
+  record <- list(model_id = "fixture/toto", revision = "abc", architecture = "toto2")
   state <- zuk_load_state_dict(path, record, list())
-  expect_setequal(names(state), c("block.weight", "block.bias"))
-  expect_true(all(vapply(state, inherits, logical(1), what = "torch_tensor")))
+  expect_setequal(names(state), c("w", "b"))
+  expect_true(all(vapply(state, is.numeric, logical(1))))
+  expect_equal(unname(as.numeric(state$w)), c(1, 2, 3, 4, 5, 6))
+  expect_identical(as.integer(dim(state$w)), c(3L, 2L))
+  expect_equal(as.numeric(state$b), c(-1, 1))
 })
 
 test_that("missing and corrupt safetensors files are actionable checkpoint errors", {
-  record <- list(model_id = "fixture/model", revision = "abc", architecture = "fixture")
-  missing <- expect_error(
-    zuk_read_safetensors_metadata(tempfile(), record),
-    class = "zuk_error_checkpoint"
+  record <- list(model_id = "fixture/model", revision = "abc", architecture = "toto2")
+  missing <- capture_zuk_error(
+    zuk_load_state_dict(file.path(tempdir(), "absent.safetensors"), record, list())
   )
+  expect_s3_class(missing, "zuk_error_checkpoint")
+  expect_s3_class(missing, "zuk_error_internal")
   expect_identical(missing$model_id, "fixture/model")
   expect_identical(missing$tensor, "model.safetensors")
 
-  corrupt <- tempfile(fileext = ".safetensors")
-  writeBin(charToRaw("not safetensors"), corrupt)
-  error <- expect_error(
-    zuk_read_safetensors_metadata(corrupt, record),
-    class = "zuk_error_checkpoint"
-  )
-  expect_match(conditionMessage(error), "header")
+  # A header length far past the file, then a truncated header.
+  corrupt <- withr::local_tempfile(fileext = ".safetensors")
+  writeBin(as.raw(c(0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f, 0x7b)), corrupt)
+  error <- capture_zuk_error(zuk_load_state_dict(corrupt, record, list()))
+  expect_s3_class(error, "zuk_error_checkpoint")
+  expect_identical(error$tensor, "model.safetensors")
+
+  text <- withr::local_tempfile(fileext = ".safetensors")
+  writeBin(charToRaw("not safetensors"), text)
+  error <- capture_zuk_error(zuk_load_state_dict(text, record, list()))
+  expect_s3_class(error, "zuk_error_checkpoint")
+  expect_match(conditionMessage(error), "Could not load the checkpoint tensors")
 })
 
 test_that("the real pinned checkpoint loads through zulm when explicitly enabled", {
@@ -82,15 +90,11 @@ test_that("the real pinned checkpoint loads through zulm when explicitly enabled
   names(paths) <- record$manifest
   config <- jsonlite_read(paths[["config.json"]])
   config$architecture <- normalize_architecture(config)
-  # The torch loader is not reached: TimesFM runs on zulm.
-  local_mocked_bindings(
-    zuk_read_safetensors_metadata = function(...) stop("the torch loader was called")
-  )
   state <- zuk_load_state_dict(paths[["model.safetensors"]], record, config)
   spec <- timesfm_expected_state_spec(config)
   expect_length(state, 232L)
   expect_setequal(names(state), names(spec))
-  expect_false(any(vapply(state, inherits, logical(1), what = "torch_tensor")))
+  expect_true(all(vapply(state, is.numeric, logical(1))))
   expect_identical(as.integer(dim(state[["stacked_xf.0.attn.qkv_proj.weight"]])),
                    c(1280L, 3840L))
 })

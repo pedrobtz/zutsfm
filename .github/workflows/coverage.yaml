@@ -1,5 +1,6 @@
-# Coverage of the suite as R CMD check runs it: without the LibTorch runtime,
-# so the native model ports' tests skip here and run in models.yaml instead.
+# Coverage of the suite as R CMD check runs it: the native ports' synthetic-
+# weight tests run here on zulm; the checkpoint parity gates run in
+# models.yaml instead.
 on:
   pull_request:
   # Weekly on main rather than on every push to it, and on demand; the

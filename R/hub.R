@@ -5,9 +5,9 @@
 #'
 #' The built-in `"stub"` model is fully wired: passing
 #' `"stub"` (or any id beginning with `"stub"`) synthesises a config in memory
-#' and skips download and torch. For a supported real checkpoint the function
+#' and skips download. For a supported real checkpoint the function
 #' resolves its immutable catalogue revision, downloads the required manifest,
-#' validates and loads the safetensors state dict, dispatches to the registered
+#' reads the safetensors weights with zulm, dispatches to the registered
 #' constructor, and optionally retains the constructed handle in a bounded
 #' R-session LRU. Scaffold and experimental checkpoints fail before download;
 #' use [zuk_download()] only when explicitly prefetching their files.
@@ -18,8 +18,9 @@
 #' @param revision Character scalar. A branch, tag, or commit SHA to pin.
 #'   `NULL` uses the immutable revision in the catalogue for curated models and
 #'   `"main"` for the built-in stub.
-#' @param device Device requested for model construction; resolved through
-#'   [zuk_resolve_device()].
+#' @param device `NULL`, `"auto"` or `"cpu"`; resolved through
+#'   [zuk_resolve_device()]. Models run on zulm, which is CPU-only, so a GPU
+#'   request fails with a classed `zuk_error_device`.
 #' @param reuse Logical; reuse an identical constructed handle from the bounded
 #'   R-session cache. `FALSE` constructs a fresh handle without deleting files.
 #' @param ... Load-affecting architecture options included in the resident
@@ -88,10 +89,7 @@ zuk_pretrained <- function(model_id, revision = NULL, device = NULL,
       supported = if (is.null(record)) "one revision string" else record$revision
     )
   }
-  resolved_device <- zuk_resolve_runtime_device(
-    device,
-    zuk_arch_runtime(record$architecture)
-  )
+  resolved_device <- zuk_resolve_device(device)
   load_options <- list(...)
   key <- zuk_handle_key(model_id, revision, resolved_device, load_options)
   maximum <- zuk_max_loaded_models()

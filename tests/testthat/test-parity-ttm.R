@@ -8,7 +8,6 @@
 # contract the port must satisfy.
 
 test_that("native TTM matches the reference implementation on golden fixtures", {
-  skip_if_not_installed("torch")
   skip_if_not_installed("jsonlite")
   dir <- parity_fixture_dir()
   skip_if_not(dir.exists(dir) && length(list.files(dir, pattern = "\\.json$")) > 0,

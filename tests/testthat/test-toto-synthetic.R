@@ -2,19 +2,20 @@
 # run without the checkpoint. Numerical parity against the pinned reference is
 # a separate gate; see test-parity-toto.R.
 
-test_that("the synthetic weight map covers the module exactly", {
-  skip_if_no_torch()
+test_that("the synthetic weights cover the weight map exactly", {
   config <- toto_synthetic_config()
-  module <- toto_module(config)
   map <- toto_weight_map(config)
+  weights <- toto_synthetic_weights(config)
 
   expect_length(map, 48L)
-  expect_setequal(unname(map), names(module$state_dict()))
-  expect_identical(anyDuplicated(names(map)), 0L)
+  expect_identical(names(weights), names(map))
+  expect_identical(anyDuplicated(unname(map)), 0L)
+  # What the store holds is named by the map, so nothing is left unset.
+  store <- toto_zulm_store(weights, config)
+  expect_length(store$taus, as.integer(config$num_layers))
 })
 
 test_that("the constructor yields a conforming architecture", {
-  skip_if_no_torch()
   model <- toto_synthetic_model()
 
   expect_s3_class(model, "zuk_model")
@@ -26,7 +27,6 @@ test_that("the constructor yields a conforming architecture", {
 })
 
 test_that("Toto passes the architecture contract", {
-  skip_if_no_torch()
   config <- toto_synthetic_config()
   weights <- toto_synthetic_weights(config)
 
@@ -42,7 +42,6 @@ test_that("Toto passes the architecture contract", {
 })
 
 test_that("a forecast does not depend on which series share its batch", {
-  skip_if_no_torch()
   model <- toto_synthetic_model()
   levels <- seq(0.1, 0.9, by = 0.1)
   long <- 100 + 0.5 * seq_len(200) + 10 * sin(seq_len(200) * 2 * pi / 24)
@@ -62,7 +61,6 @@ test_that("a forecast does not depend on which series share its batch", {
 })
 
 test_that("inference is deterministic, quiet, and monotone", {
-  skip_if_no_torch()
   model <- toto_synthetic_model()
   levels <- seq(0.1, 0.9, by = 0.1)
   series <- 100 + cumsum(rep(0.5, 160))
@@ -77,7 +75,6 @@ test_that("inference is deterministic, quiet, and monotone", {
 })
 
 test_that("unsupported requests are refused before any tensor work", {
-  skip_if_no_torch()
   model <- toto_synthetic_model()
 
   expect_error(
@@ -91,7 +88,6 @@ test_that("unsupported requests are refused before any tensor work", {
 })
 
 test_that("an incompatible checkpoint variant is rejected", {
-  skip_if_no_torch()
   config <- toto_synthetic_config()
   weights <- toto_synthetic_weights(config)
 
@@ -108,37 +104,31 @@ test_that("an incompatible checkpoint variant is rejected", {
   expect_error(toto_constructor(config, NULL), class = "zuk_error_checkpoint")
 })
 
-test_that("zulm computes what the torch module computes, on any weights", {
-  skip_if_no_torch()
-  # The torch module passed parity against every fixture before the port
-  # moved to zulm, so it is an oracle here for weights no fixture covers.
-  # Both read the same synthetic tensors; only the runtime differs. Unit
-  # variance, as u-muP trains them: at the helper's default of 0.05 the
-  # network barely moves the forecast, and a 1% change to one weight tensor
-  # stays inside the budget. At 1 it fails by 6 to 12 times the budget,
-  # while the two runtimes agree to under 1% of it.
+test_that("zulm computes what the torch module computed, on any weights", {
+  # The torch module passed parity against every official fixture before
+  # the port moved to zulm. Stage 11 deleted it, after freezing what it
+  # computed on these synthetic weights (.agents/generate-toto-synthetic-
+  # reference.R), so the zulm graph keeps an oracle independent of itself
+  # for weights no official fixture covers, on every leg and with no
+  # checkpoint. Unit variance, as u-muP trains them: at the helper's default
+  # of 0.05 the network barely moves the forecast, and a 1% change to one
+  # weight tensor stays inside the budget; at 1 it fails by several budgets.
+  fixture <- read_toto_synthetic_fixture("cross_runtime")
   config <- toto_synthetic_config()
-  weights <- toto_synthetic_weights(config, sd = 1)
+  weights <- toto_synthetic_weights(
+    config, seed = fixture$reference$weights$seed, sd = fixture$reference$weights$sd
+  )
   model <- toto_constructor(config, weights)
-  module <- toto_module(config)
-  toto_load_module_weights(module, weights, config)
-  module$eval()
-  reference <- function(contexts, horizons, levels) {
-    full <- config
-    full$quantiles <- seq(0.1, 0.9, by = 0.1)
-    full$context_length <- toto_context_length(full)
-    toto_predict_batch(module, contexts, horizons, levels, full, "cpu")
-  }
 
-  levels <- seq(0.1, 0.9, by = 0.1)
   long <- 100 + 0.5 * seq_len(200) + 10 * sin(seq_len(200) * 2 * pi / 24)
   short <- 50 - 0.2 * seq_len(73) + 4 * cos(seq_len(73) * 2 * pi / 12)
-  contexts <- list(long, short, -long)
-  horizons <- c(12L, 40L, 7L)
-  actual <- model$predict_batch_fn(contexts, horizons, levels, device = "cpu")
-  expected <- reference(contexts, horizons, levels)
+  contexts <- list(long = long, short = short, "-long" = -long)[unlist(fixture$contexts)]
+  horizons <- as.integer(unlist(fixture$horizons))
+  levels <- as.numeric(unlist(fixture$quantile_levels))
+  actual <- model$predict_batch_fn(unname(contexts), horizons, levels, device = "cpu")
   for (i in seq_along(contexts)) {
-    expect_identical(dim(actual[[i]]), dim(expected[[i]]))
-    expect_close_f32(actual[[i]], expected[[i]], atol = 1e-4, rtol = 1e-5)
+    expected <- do.call(rbind, lapply(fixture$expected_quantiles[[i]], unlist))
+    expect_identical(dim(actual[[i]]), dim(expected))
+    expect_close_f32(actual[[i]], expected, atol = fixture$atol, rtol = fixture$rtol)
   }
 })

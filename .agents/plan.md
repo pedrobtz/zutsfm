@@ -33,8 +33,8 @@ parity against a pinned upstream implementation.
    inference do not depend on tidymodels, tidyverts, or another model wrapper.
 2. **Native execution.** Supported architectures execute on zulm without
    Python, Brulee, or LibTorch at runtime (zulm's design, D33). Brulee
-   remains useful prior art, not a backend. All three models run on zulm;
-   the roadmap's Stage 11 removes the `torch` dependency.
+   remains useful prior art, not a backend. All three models run on zulm,
+   and `torch` left the dependencies in the roadmap's Stage 11.
 3. **Truthful metadata.** Capability and catalogue entries describe executable
    behaviour at immutable checkpoint revisions.
 4. **Quantiles first.** Contract v1 returns an `h` by `q` quantile matrix.
@@ -92,9 +92,9 @@ functions. Validation rejects unsupported requests before download or tensor
 work where possible. Each network is a zulm inference graph, built once per
 input shape and run without gradients.
 
-`device` is CPU-only until zulm has a GPU backend: a port on zulm resolves
-every request to the CPU, and an explicit accelerator falls back with a
-warning, as an unavailable one always has.
+`device` is CPU-only until zulm has a GPU backend: `NULL`, `"auto"` and
+`"cpu"` resolve to the CPU, and any other request, a GPU included, raises a
+recoverable `zuk_error_device` before any download.
 
 Stage 6 adds a contract-v2 structured input for grouped targets and aligned
 past/future covariates. Its exact R shape must be frozen in this plan,

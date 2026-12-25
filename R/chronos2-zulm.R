@@ -12,8 +12,8 @@
 # and arcsinh, patching, the time encoding, the time and group masks, the
 # inverse transform and the quantile-channel selection.
 #
-# Layouts are zulm's, feature-first and column-major: torch's (B, L, D) is
-# c(D, L, B), and a torch weight [out, in] is the array c(in, out).
+# Layouts are zulm's, feature-first and column-major: PyTorch's (B, L, D) is
+# c(D, L, B), and a PyTorch weight [out, in] is the array c(in, out).
 
 # The reference masks with the most negative float32, not -Inf, so a query
 # whose keys are all masked (in the group pass, a padded step that no row
@@ -46,15 +46,6 @@ chronos2_zulm_store <- function(weights, config) {
   p <- zulm::zl_params()
   for (source in names(map)) {
     value <- weights[[source]]
-    if (inherits(value, "torch_tensor")) {
-      zuk_abort_checkpoint(
-        "Chronos-2 runs on zulm and reads arrays, not torch tensors.",
-        model_id = config$model_id %||% NA_character_,
-        revision = config$revision %||% NA_character_,
-        tensor = source, expected = "arrays from zulm::zl_safetensors_read()",
-        actual = "torch_tensor"
-      )
-    }
     if (length(dim(value)) <= 1L) value <- as.numeric(value)
     d <- if (is.null(dim(value))) length(value) else dim(value)
     zulm::zl_param(p, map[[source]], d, init = zulm::zl_init_zeros())

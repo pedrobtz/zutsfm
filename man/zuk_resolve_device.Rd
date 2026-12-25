@@ -7,22 +7,24 @@
 zuk_resolve_device(device = NULL)
 }
 \arguments{
-\item{device}{One of \code{"auto"}, \code{"cpu"}, \code{"mps"}, \code{"cuda"}, \code{"cuda:N"}, or
-\code{NULL} to read the \code{zuk.device} option.}
+\item{device}{\code{"auto"}, \code{"cpu"}, or \code{NULL} to read the \code{zuk.device}
+option.}
 }
 \value{
-A concrete device string (never \code{"auto"}).
+\code{"cpu"}.
 }
 \description{
-Returns a concrete device string for torch models. \code{"auto"} (the default,
-overridable with \code{options(zuk.device = ...)}) picks CUDA, then MPS, then CPU,
-based on what the installed torch backend reports, and warns if a requested
-accelerator is unavailable, falling back to CPU. Without torch it is always
-\code{"cpu"}, so the stub path never touches torch.
+Returns the device a model runs on. Every model runs on zulm, which is
+CPU-only until it has a GPU backend, so \code{"auto"} (the default, overridable
+with \code{options(zuk.device = ...)}) and \code{"cpu"} both resolve to \code{"cpu"}. Any
+other request, a GPU such as \code{"cuda"} or \code{"mps"} included, fails with a
+classed \code{zuk_error_device} before a model is loaded.
 }
 \examples{
-zuk_resolve_device("cpu")
+zuk_resolve_device()
 
-# "auto" picks the best backend the installed torch reports.
-zuk_resolve_device("auto")
+# A GPU request is a recoverable, classed error.
+tryCatch(zuk_resolve_device("cuda"), zuk_error_device = function(e) {
+  e$requested_device
+})
 }

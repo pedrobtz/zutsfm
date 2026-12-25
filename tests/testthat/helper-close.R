@@ -8,8 +8,8 @@
 #     |actual - expected| <= atol + rtol * |expected|
 #
 # The defaults below are PyTorch's documented float32 pair. Tolerance here is set
-# by float32 accumulation, not by correctness: reassociation across LibTorch
-# builds and BLAS backends moves results by single-digit to low-tens of ulps
+# by float32 accumulation, not by correctness: reassociation across builds,
+# ISA variants and BLAS backends moves results by single-digit to low-tens of ulps
 # (one ulp is about 1.2e-7 relative), while a structural error --- a transposed
 # weight, a dropped rotation, a wrong channel --- moves them by 1e-1 or more.
 expect_close_f32 <- function(actual, expected, atol = 1e-5, rtol = 1.3e-6) {

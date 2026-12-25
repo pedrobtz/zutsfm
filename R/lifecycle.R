@@ -151,94 +151,10 @@ zuk_download <- function(model_id, revision = NULL, progress = interactive()) {
   invisible(paths)
 }
 
-zuk_read_safetensors_metadata <- function(path, record = NULL) {
-  if (length(path) != 1L || !is.character(path) || is.na(path) ||
-      !file.exists(path)) {
-    zuk_abort_checkpoint(
-      "Safetensors checkpoint file {.file {path}} does not exist.",
-      model_id = record$model_id %||% NA_character_,
-      revision = record$revision %||% NA_character_,
-      tensor = "model.safetensors",
-      expected = "an existing safetensors file",
-      actual = path
-    )
-  }
-  connection <- NULL
-  on.exit({
-    if (!is.null(connection) && isOpen(connection)) close(connection)
-  }, add = TRUE)
-  tryCatch(
-    {
-      connection <- file(path, open = "rb")
-      reader <- safetensors::safetensors$new(connection, framework = "torch")
-      # `__metadata__` is the safetensors format's reserved header block, not a
-      # tensor. Some checkpoints carry one and some do not, so leaving it in
-      # makes an otherwise valid state dict look like it is missing an entry.
-      reader$metadata[names(reader$metadata) != "__metadata__"]
-    },
-    error = function(e) {
-      zuk_abort_checkpoint(
-        c(
-          "Could not read the safetensors checkpoint header.",
-          "x" = conditionMessage(e)
-        ),
-        model_id = record$model_id %||% NA_character_,
-        revision = record$revision %||% NA_character_,
-        tensor = "model.safetensors",
-        expected = "a valid safetensors header",
-        actual = conditionMessage(e)
-      )
-    }
-  )
-}
-
-zuk_load_state_dict <- function(path, record, config) {
-  if (identical(zuk_arch_runtime(record$architecture), "zulm")) {
-    return(zuk_load_zulm_arrays(path, record))
-  }
-  metadata <- zuk_read_safetensors_metadata(path, record)
-  connection <- NULL
-  on.exit({
-    if (!is.null(connection) && isOpen(connection)) close(connection)
-  }, add = TRUE)
-  state <- tryCatch(
-    {
-      connection <- file(path, open = "rb")
-      safetensors::safe_load_file(connection, framework = "torch")
-    },
-    error = function(e) {
-      zuk_abort_checkpoint(
-        c(
-          "Could not load the checkpoint tensors.",
-          "x" = conditionMessage(e)
-        ),
-        model_id = record$model_id,
-        revision = record$revision,
-        tensor = "model.safetensors",
-        expected = "a named R torch state dict",
-        actual = conditionMessage(e)
-      )
-    }
-  )
-  if (!is.list(state) || is.null(names(state)) ||
-      !identical(sort(names(state)), sort(names(metadata))) ||
-      !all(vapply(state, inherits, logical(1), what = "torch_tensor"))) {
-    zuk_abort_checkpoint(
-      "The checkpoint did not decode to a complete named R torch state dict.",
-      model_id = record$model_id,
-      revision = record$revision,
-      tensor = "model.safetensors",
-      expected = names(metadata),
-      actual = names(state)
-    )
-  }
-  state
-}
-
-# A zulm port's weights: R arrays in zulm's layout, read by zulm itself, so
-# loading them needs neither the safetensors package's torch framework nor
-# LibTorch. zulm validates the header; the port checks the names.
-zuk_load_zulm_arrays <- function(path, record) {
+# A model's weights: R arrays in zulm's layout, read by zulm itself, so
+# loading them needs no other safetensors reader. zulm validates the header;
+# the port checks the names and shapes.
+zuk_load_state_dict <- function(path, record, config = NULL) {
   if (length(path) != 1L || !is.character(path) || is.na(path) ||
       !file.exists(path)) {
     zuk_abort_checkpoint(

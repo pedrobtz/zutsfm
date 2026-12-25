@@ -26,7 +26,8 @@ Chronos-2 needs is shipped. Stages 5 and 6 are closed.
 The runtime moved from R `torch` to zulm before `0.1.0` (zulm's design,
 D33; see [zulm is the runtime](#zulm-is-the-runtime-before-010)). Toto has run
 on zulm since Stage 8, Chronos-2 since Stage 9 and TimesFM since Stage 10.
-Stage 11 removes `torch`, and Stage 7, release hardening, comes last.
+Stage 11 removed `torch`, so zulm is the only runtime, and Stage 7, release
+hardening, comes last.
 
 | Architecture | Current state | `0.1.0` role |
 |---|---|---|
@@ -42,8 +43,7 @@ The repository already contains useful foundations:
   checkpoint catalogue and Hub configuration resolver;
 - capability metadata and pre-flight checks;
 - a versioned architecture contract and executable conformance harness;
-- panel batching, context truncation, and device resolution, CPU-only for
-  ports on zulm;
+- panel batching, context truncation, and device resolution, CPU-only;
 - a quantile-based `zuk_forecast` object backed by `distributional`;
 - plain-R, fabletools conversion, `TSFM()` composition, and tidymodels adapters;
 - stub-based tests of the core execution path, plus opt-in real-checkpoint
@@ -230,8 +230,8 @@ same.
 - **Order.** By size and difficulty: Toto 2.0 4M (16 MB, one pass) in
   Stage 8, Chronos-2 (478 MB, one pass) in Stage 9, TimesFM 2.5 (925 MB,
   autoregressive decode over state tensors) in Stage 10, then Stage 11
-  removes `torch`. Since Stage 10 every port is on zulm, and `R/runtime.R`
-  goes with `torch` in Stage 11.
+  removes `torch`. Since Stage 10 every port is on zulm, and Stage 11
+  deleted `R/runtime.R` with `torch`.
 
 ### Brulee is not a `0.1.0` backend
 
@@ -428,8 +428,8 @@ the tiers.
 | 8 | Run Toto 2.0 4M on zulm; documents adopt the runtime | quick | **Complete** (2026-12-25) |
 | 9 | Run Chronos-2 on zulm | full | **Complete** (2026-12-25) |
 | 10 | Run TimesFM 2.5 on zulm with state-tensor decode | full | **Complete** (2026-12-25) |
-| 11 | Remove the `torch` runtime | full | Not started |
-| 7 | Validate all three models and release `0.1.0` | full | **Waits on Stages 8 to 11**; documentation alignment outstanding |
+| 11 | Remove the `torch` runtime | full | **Complete** (2026-12-25) |
+| 7 | Validate all three models and release `0.1.0` | full | Ready to start; documentation alignment outstanding |
 
 ### Stage 0 — Honest baseline
 
@@ -1174,6 +1174,41 @@ Exit gate:
 | Every device request resolves to the CPU | the specified rule | `test-device.R` |
 | Missing, corrupt and mismatched checkpoints still fail as before | the existing classed errors | `test-state-dict.R`, `test-lifecycle.R` |
 | Structural invariants run on every leg | determinism, batch/loop agreement, masking | `test-toto-synthetic.R`, `test-timesfm-synthetic.R` |
+| zulm's Toto graph matches the torch module on synthetic weights | the torch module's output, frozen as a fixture | `test-toto-synthetic.R` |
+
+Close-out on 2026-12-25:
+
+- `torch` and `safetensors` left `Imports`. The loader reads every
+  checkpoint with `zulm::zl_safetensors_read()`; `R/runtime.R`,
+  `R/toto-module.R`, `R/toto-inference.R` and the TimesFM feasibility
+  spike (`R/timesfm-feasibility.R`, with its test) are deleted, and no file
+  in `R/` names `torch` but in comments about the PyTorch reference's
+  layout;
+- `device` accepts `NULL`, `"auto"` and `"cpu"` and resolves to the CPU. A
+  GPU request (`"cuda"`, `"cuda:N"`, `"mps"`) is a recoverable
+  `zuk_error_device` raised before any download, where Stages 8 to 10 fell
+  back to the CPU with a warning: a request no backend can serve fails
+  before inference, as the honest-scope criterion asks. The device regex is
+  `^(auto|cpu)$`. `zuk_set_device()` is removed; `options(zuk.device = )`
+  remains;
+- Toto's synthetic weights are drawn from the configuration's shapes, with
+  no module, so its structural tests run on every R CMD check leg and in
+  coverage. The cross-runtime test, which compared the zulm graph with the
+  torch module, now compares it with the module's output frozen in
+  `fixtures/toto/synthetic/cross_runtime.json` before the module was
+  deleted. The port uses 0.6 percent of the budget; scaling one weight
+  tensor by 1.01 fails by 8.6 to 28 budgets;
+- `models.yaml` lost its `libtorch` job and every LibTorch install.
+  `parity-zulm` folded into `parity`, which now runs the whole
+  checkpoint-gated suite on macOS, Windows and Linux (release and
+  oldrel-1) and asserts that `torch` is neither installed nor loaded. The
+  `cache-version: no-libtorch` workaround became `no-torch` on both parity
+  jobs: a changed lockfile restores the newest library cache with the same
+  OS and R prefix, and every cache from before this stage holds `torch`,
+  which the first run found installed on every leg;
+- both asks are filed in `pedrobtz/zulm`: rounding doubles to single
+  precision (zulm#118), and exact comparison for synthetic parity fixtures
+  (zulm#119).
 
 ### Stage 7 — Release hardening
 
@@ -1221,8 +1256,8 @@ TimesFM-only hardening baseline on 2026-08-14:
 - the tarball was installed into an empty library and all four documented user
   journeys ran against the real checkpoint from that clean install;
 - every relative Markdown link across the seven maintained documents resolves;
-- `cran-comments.md` now records the actual check results, the LibTorch
-  situation, and the opt-in scope of the checkpoint tests;
+- `cran-comments.md` now records the actual check results, the zulm
+  runtime, and the opt-in scope of the checkpoint tests;
 - known limitations are recorded in the README, including the contract-v1
   boundaries, the CPU-only certification, the per-key `TSFM()` path, the
   route-dependent `.mean`, and the upstream `hilo()` `NA` bound;
@@ -1364,11 +1399,11 @@ Not tied to a release, and deliberately not a `0.1.0` blocker: all three models
 already pass numerical parity, and the existing gates meet the Stage 7 exit
 criteria. This closes a coverage gap rather than a correctness one.
 
-**The gap.** Parity is only exercised where a checkpoint can be downloaded, so
-in practice one Linux job. Every other configuration — macOS, Windows, R-devel,
-oldrel — runs structural tests only: batch/loop agreement, determinism, monotone
-quantiles, masking. Those hold for any weights, which is what makes them
-portable and also what limits them. Every arithmetic bug found while porting
+**The gap.** Parity is only exercised where a checkpoint can be downloaded: the
+full profile's `parity` job, on macOS, Windows and Linux. Every R CMD check
+configuration, and so CRAN and r-universe, runs structural tests only:
+batch/loop agreement, determinism, monotone quantiles, masking. Those hold for
+any weights, which is what makes them portable and also what limits them. Every arithmetic bug found while porting
 Toto and Chronos-2 produced **correct shapes and wrong numbers**, and would have
 passed every structural test on every platform:
 
@@ -1384,6 +1419,11 @@ than trained ones, and commit both the weights and the expected outputs. The
 existing synthetic helpers already build correctly-shaped models with random
 weights; this adds the missing half, which is a reference to compare against.
 
+Toto has one such fixture since Stage 11, `toto/synthetic/cross_runtime.json`,
+which runs on every R CMD check leg. Its reference is the deleted R `torch`
+port's output rather than the official implementation's, so it pins the zulm
+graph to a port that passed parity, one step removed from the proposal below.
+
 Sketch:
 
 - extend each `generate-*-reference.py` with a synthetic mode that constructs
@@ -1391,7 +1431,7 @@ Sketch:
   and records the forward-pass outputs;
 - commit both under `tests/testthat/fixtures/<arch>/synthetic/`;
 - add a parity test that loads the committed weights and asserts agreement,
-  gated on `torch` alone rather than on `ZUK_RUN_CHECKPOINT_TEST`.
+  gated on zulm alone rather than on `ZUK_RUN_CHECKPOINT_TEST`.
 
 **Cost.** The reduced TimesFM is 41,872 parameters, so about 170 KB committed.
 Toto cannot currently be reduced — `toto_constructor()` validates every
@@ -1419,7 +1459,7 @@ entirely on checkpoint-backed fixtures.
 
 | Risk | Control |
 |---|---|
-| Port appears plausible but computes the wrong model | Generate fixtures first; require independent parity and conformance gates. Note this control currently reaches only the one CI configuration that can download a checkpoint; see *Testing infrastructure* above |
+| Port appears plausible but computes the wrong model | Generate fixtures first; require independent parity and conformance gates. Note this control reaches only the full profile's `parity` job, the configurations that download checkpoints; see *Testing infrastructure* above |
 | Checkpoint/config changes upstream | Support immutable SHAs and reject unknown variants explicitly |
 | Capability metadata outruns implementation | Test every `TRUE` capability through the public contract |
 | zulm operator, memory, or dtype gap | Map each port onto zulm builders before porting it (Stages 8 to 10); a missing operation is an issue in `pedrobtz/zulm` with a minimal repro, not a workaround here |

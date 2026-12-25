@@ -16,8 +16,8 @@
 # and its feedback, the flip-invariance average, the quantile-crossing
 # repair and the positivity clamp.
 #
-# Layouts are zulm's, feature-first and column-major: torch's (B, L, D) is
-# c(D, L, B), and a torch weight [out, in] is the array c(in, out).
+# Layouts are zulm's, feature-first and column-major: PyTorch's (B, L, D) is
+# c(D, L, B), and a PyTorch weight [out, in] is the array c(in, out).
 
 # The masks use the most negative float32, not -Inf, as the Chronos-2 port
 # does. A query whose keys are all masked (a patch of padding) then averages
@@ -57,15 +57,6 @@ timesfm_zulm_store <- function(weights, config) {
   }
   for (name in names(spec)) {
     value <- weights[[name]]
-    if (inherits(value, "torch_tensor")) {
-      zuk_abort_checkpoint(
-        "TimesFM runs on zulm and reads arrays, not torch tensors.",
-        model_id = config$model_id %||% NA_character_,
-        revision = config$revision %||% NA_character_,
-        tensor = name, expected = "arrays from zulm::zl_safetensors_read()",
-        actual = "torch_tensor"
-      )
-    }
     # zulm reads a row-major [out, in] tensor as the array c(in, out)
     actual <- as.integer(if (is.null(dim(value))) length(value) else dim(value))
     expected <- rev(as.integer(spec[[name]]))
@@ -98,7 +89,7 @@ timesfm_zulm_store <- function(weights, config) {
       }
     }
   }
-  # Softplus as torch computes it, linear above its threshold of 20.
+  # Softplus as PyTorch computes it, linear above its threshold of 20.
   softplus <- function(x) ifelse(x > 20, x, log1p(exp(pmin(x, 20))))
   for (idx in seq_len(as.integer(config$num_hidden_layers)) - 1L) {
     l <- sprintf("stacked_xf.%d", idx)

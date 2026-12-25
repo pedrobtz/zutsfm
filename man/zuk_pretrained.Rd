@@ -15,8 +15,9 @@ Stage 0 model.}
 \code{NULL} uses the immutable revision in the catalogue for curated models and
 \code{"main"} for the built-in stub.}
 
-\item{device}{Device requested for model construction; resolved through
-\code{\link[=zuk_resolve_device]{zuk_resolve_device()}}.}
+\item{device}{\code{NULL}, \code{"auto"} or \code{"cpu"}; resolved through
+\code{\link[=zuk_resolve_device]{zuk_resolve_device()}}. Models run on zulm, which is CPU-only, so a GPU
+request fails with a classed \code{zuk_error_device}.}
 
 \item{reuse}{Logical; reuse an identical constructed handle from the bounded
 R-session cache. \code{FALSE} constructs a fresh handle without deleting files.}
@@ -34,9 +35,9 @@ constructor in the registry, and returns a uniform \code{\link[=new_zuk_model]{n
 \details{
 The built-in \code{"stub"} model is fully wired: passing
 \code{"stub"} (or any id beginning with \code{"stub"}) synthesises a config in memory
-and skips download and torch. For a supported real checkpoint the function
+and skips download. For a supported real checkpoint the function
 resolves its immutable catalogue revision, downloads the required manifest,
-validates and loads the safetensors state dict, dispatches to the registered
+reads the safetensors weights with zulm, dispatches to the registered
 constructor, and optionally retains the constructed handle in a bounded
 R-session LRU. Scaffold and experimental checkpoints fail before download;
 use \code{\link[=zuk_download]{zuk_download()}} only when explicitly prefetching their files.

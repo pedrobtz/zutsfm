@@ -127,22 +127,19 @@ test_that("forecasts are antisymmetric under sign flip", {
   expect_true(any(q < 0) || any(flipped < 0))
 })
 
-test_that("an accelerator request runs on the CPU, with a warning", {
+test_that("a GPU request is refused before the checkpoint is loaded", {
   record <- skip_unless_timesfm_checkpoint()
-  set.seed(12L)
-  context <- as.numeric(100 + cumsum(stats::rnorm(96)))
-  levels <- c(0.1, 0.5, 0.9)
 
-  # TimesFM runs on zulm, which has no GPU backend yet, so an accelerator
-  # resolves to the CPU (R/runtime.R) and the forecast is the CPU's.
-  cpu <- zuk_pretrained(record$model_id, revision = record$revision,
-                        device = "cpu")$predict_fn(context, 12L, levels)
-  expect_warning(
-    model <- zuk_pretrained(record$model_id, revision = record$revision, device = "cuda"),
-    "falling back"
+  # TimesFM runs on zulm, which has no GPU backend yet (zuk_resolve_device()).
+  error <- capture_zuk_error(
+    zuk_pretrained(record$model_id, revision = record$revision, device = "cuda")
   )
-  expect_identical(model$device, "cpu")
-  expect_identical(model$predict_fn(context, 12L, levels), cpu)
+  expect_s3_class(error, "zuk_error_device")
+  expect_identical(error$requested_device, "cuda")
+  expect_identical(
+    zuk_pretrained(record$model_id, revision = record$revision, device = "auto")$device,
+    "cpu"
+  )
 })
 
 test_that("the composed and batched routes agree on one series", {
