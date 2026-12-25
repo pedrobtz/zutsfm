@@ -71,7 +71,8 @@ test_that("TTM scaffold advertises capabilities but defers the forward pass", {
   expect_false(caps$fine_tunable)
   expect_identical(caps$license, "Apache-2.0")
   # Numerical port not done: forward pass must error, not fabricate output.
-  expect_error(model$predict_fn(1:10, 3, c(0.1, 0.5, 0.9)), "not implemented")
+  expect_error(model$predict_fn(1:10, 3, c(0.1, 0.5, 0.9)),
+               class = "zuk_error_capability")
 })
 
 test_that("TimesFM advertises only executable contract-v1 capabilities", {

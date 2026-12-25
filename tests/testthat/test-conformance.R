@@ -137,7 +137,9 @@ test_that("error = TRUE aborts, error = FALSE reports every problem at once", {
   broken <- conforming_arch(predict_fn = function(context, h, quantile_levels) {
     matrix(0, nrow = h + 1L, ncol = length(quantile_levels))
   })
-  expect_error(zuk_check_architecture(broken, error = TRUE), "contract")
+  error <- expect_error(zuk_check_architecture(broken, error = TRUE),
+                        class = "zuk_error_contract")
+  expect_identical(error$contract, "architecture conformance")
   expect_warning(report <- zuk_check_architecture(broken, error = FALSE), "contract")
   expect_gt(length(failures(report)), 1L)
 })

@@ -87,6 +87,48 @@ test_that("unsupported requests are refused before any tensor work", {
   )
 })
 
+test_that("the horizon limit is 768, either side of it", {
+  model <- toto_synthetic_model()
+  levels <- c(0.1, 0.5, 0.9)
+  context <- 100 + 0.5 * seq_len(64)
+
+  for (h in c(767L, 768L)) {
+    out <- zuk_run_batches(model, list(context), h, levels)
+    expect_identical(dim(out[[1]]), c(h, 3L))
+  }
+  error <- expect_error(
+    zuk_run_batches(model, list(context), 769L, levels),
+    class = "zuk_error_capability"
+  )
+  expect_identical(error$capability, "horizon")
+  expect_identical(error$supported, 768)
+})
+
+test_that("context truncation keeps exactly the last 4096 points, either side of it", {
+  model <- toto_synthetic_model()
+  levels <- c(0.1, 0.5, 0.9)
+  limit <- model$capabilities$max_context
+  expect_identical(limit, 4096L)
+  # Distinct early values, so keeping or dropping one oldest point moves the
+  # causal scaler, and with it the forecast.
+  series <- function(n) {
+    x <- 100 + sin(seq_len(n) / 7)
+    x[1:3] <- c(5000, -3000, 4000)
+    x
+  }
+  differs <- function(a, b) expect_false(isTRUE(all.equal(a, b)))
+
+  for (n in limit + -1:1) {
+    x <- series(n)
+    kept <- utils::tail(x, min(n, limit))
+    expected <- model$predict_fn(kept, 4L, levels)
+    # Through the engine, and straight into the handle, which truncates too.
+    expect_equal(zuk_run_batches(model, list(x), 4L, levels)[[1]], expected)
+    expect_equal(model$predict_fn(x, 4L, levels), expected)
+    differs(expected, model$predict_fn(utils::tail(kept, length(kept) - 1L), 4L, levels))
+  }
+})
+
 test_that("an incompatible checkpoint variant is rejected", {
   config <- toto_synthetic_config()
   weights <- toto_synthetic_weights(config)
@@ -223,4 +265,52 @@ test_that("a config field left out takes its pinned value", {
   model <- toto_constructor(sparse, weights)
   expect_identical(model$config$norm_eps, 1e-4)
   expect_identical(model$predict_fn(series, 16L, levels), expected)
+})
+
+test_that("a handle restored from a saved session is a classed, recoverable error", {
+  model <- toto_synthetic_model()
+  path <- withr::local_tempfile(fileext = ".rds")
+  saveRDS(model, path)
+  restored <- readRDS(path)
+
+  # zulm's store does not survive serialisation; the engine says what to do
+  # rather than passing on zulm's own condition.
+  error <- expect_error(
+    zuk_run_batches(restored, list(as.numeric(1:64)), 4L, c(0.1, 0.5, 0.9)),
+    class = "zuk_error_capability"
+  )
+  expect_s3_class(error, "zuk_error_recoverable")
+  expect_identical(error$capability, "model_handle")
+  expect_identical(error$model_id, "synthetic/toto")
+  expect_error(
+    forecast(restored, data.frame(t = 1:64, y = as.numeric(1:64)), h = 4,
+             index = "t", target = "y"),
+    class = "zuk_error_capability"
+  )
+})
+
+test_that("a context shorter than one patch is refused, not padded with zeros", {
+  model <- toto_synthetic_model()
+  levels <- c(0.1, 0.5, 0.9)
+  long <- 100 + 0.5 * seq_len(200)
+
+  # The final context patch is read as observed, as upstream does, so a
+  # shorter series would have zeros read as data: a constant 42 of length 1
+  # once forecast a median of 18. Refused alone, beside a long series, and
+  # through the engine, either side of the 32-point patch.
+  for (n in c(1L, 16L, 31L)) {
+    error <- expect_error(model$predict_fn(rep(42, n), 4L, levels),
+                          class = "zuk_error_context_length")
+    expect_s3_class(error, "zuk_error_recoverable")
+    expect_identical(error$requested, n)
+    expect_error(
+      model$predict_batch_fn(list(long, rep(42, n)), c(4L, 4L), levels, device = "cpu"),
+      class = "zuk_error_context_length"
+    )
+    expect_error(zuk_run_batches(model, list(rep(42, n)), 4L, levels),
+                 class = "zuk_error_context_length")
+  }
+  # One whole patch is enough, and a constant forecasts the constant.
+  q <- model$predict_fn(rep(42, 32L), 4L, levels)
+  expect_equal(q, matrix(42, 4L, 3L), tolerance = 1e-5)
 })

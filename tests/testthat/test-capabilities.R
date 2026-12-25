@@ -48,9 +48,18 @@ test_that("capabilities print is informative", {
 
 test_that("pre-flight rejects requests beyond capability", {
   caps <- new_zuk_capabilities("stub", max_context = 100, multivariate = FALSE)
-  expect_error(check_context_length(caps, 200), "context length")
-  expect_error(check_capabilities(caps, multivariate = TRUE), "Multivariate")
-  expect_error(check_capabilities(caps, future_covariates = TRUE), "covariates")
+  error <- expect_error(check_context_length(caps, 200),
+                        class = "zuk_error_context_length")
+  expect_identical(error$requested, 200)
+  expect_identical(error$supported, 100L)
+  error <- expect_error(check_capabilities(caps, multivariate = TRUE),
+                        class = "zuk_error_capability")
+  expect_identical(error$capability, "input_channels")
+  expect_true(error$requested[["multivariate"]])
+  error <- expect_error(check_capabilities(caps, future_covariates = TRUE),
+                        class = "zuk_error_capability")
+  expect_true(error$requested[["future_covariates"]])
+  expect_false(error$requested[["multivariate"]])
   expect_silent(check_capabilities(caps, multivariate = FALSE))
   expect_silent(check_context_length(caps, 100))
 })

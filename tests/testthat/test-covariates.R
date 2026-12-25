@@ -93,14 +93,24 @@ test_that("malformed covariate requests are refused", {
   expect_error(ask(group = "absent"), class = "zuk_error_capability")
 })
 
-test_that("a contract 1.0 checkpoint refuses covariates", {
-  model <- zuk_pretrained("stub")
+test_that("a contract 1.0 checkpoint refuses covariates and groups as a capability", {
+  # Recoverable, not internal: the consumer should pick another model, not
+  # report a bug. Checked on the stub and on a native contract-1.0 model.
+  ask <- function(model, ...) {
+    error <- expect_error(
+      forecast(model, sales_panel(), h = 3, index = "day", key = "store",
+               target = "sales", ...),
+      class = "zuk_error_capability"
+    )
+    expect_s3_class(error, "zuk_error_recoverable")
+  }
+  stub <- zuk_pretrained("stub")
   on.exit(zuk_unload("stub"), add = TRUE)
-  expect_error(
-    forecast(model, sales_panel(), h = 3, index = "day", key = "store",
-             target = "sales", covariates = "promo"),
-    class = "zuk_error_contract"
-  )
+  toto <- toto_synthetic_model()
+  for (model in list(stub, toto)) {
+    ask(model, covariates = "promo")
+    ask(model, group = "region")
+  }
 })
 
 test_that("TSFM() carries regressors through the tidyverts specials", {

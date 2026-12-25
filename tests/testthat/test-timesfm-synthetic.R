@@ -66,6 +66,26 @@ test_that("the positivity clamp follows the sign of the observed context", {
   expect_true(any(from_mixed < 0))
 })
 
+test_that("the positivity clamp lifts every negative value to zero", {
+  # A history around 50 forecasts above zero with or without the clamp, so the
+  # flags are driven directly, with decodes that go negative.
+  layout <- timesfm_channel_layout(timesfm_synthetic_config())
+  steps <- 4L
+  decode <- function(shift) {
+    m <- matrix(seq(-3, 2, length.out = layout$outputs), steps, layout$outputs,
+                byrow = TRUE) + shift
+    list(point = m, quantiles = m)
+  }
+  forward <- decode(-1)
+  flipped <- decode(0)
+
+  unclamped <- timesfm_forecast_flags(forward, flipped, steps, FALSE, layout)
+  clamped <- timesfm_forecast_flags(forward, flipped, steps, TRUE, layout)
+  expect_true(any(unclamped < 0))
+  expect_true(all(clamped >= 0))
+  expect_identical(clamped, pmax(unclamped, 0))
+})
+
 test_that("repeated inference is bit-identical and silent", {
   config <- timesfm_synthetic_config()
   runtime <- timesfm_synthetic_runtime(config)
@@ -232,4 +252,35 @@ test_that("all nine trained levels resolve, and an untrained one is refused", {
     class = "zuk_error_quantile_levels"
   )
   expect_s3_class(error, "zuk_error_recoverable")
+})
+
+test_that("context truncation keeps exactly the usable history, either side of it", {
+  model <- timesfm_synthetic_model()
+  levels <- c(0.1, 0.5, 0.9)
+  # Distinct early values, so keeping or dropping one oldest point shows.
+  series <- function(n) {
+    x <- as.numeric(20 + sin(seq_len(n) / 3) * 4)
+    x[1:3] <- c(60, -30, 45)
+    x
+  }
+  direct <- function(x, h) model$predict_fn(x, h, levels)
+  engine <- function(x, h) zuk_run_batches(model, list(x), h, levels)[[1]]
+  differs <- function(a, b) expect_false(isTRUE(all.equal(a, b)))
+
+  # max_context is 56, which is also the usable history at h = 8. At h = 9
+  # the horizon crosses into a second output block and leaves 48.
+  expect_identical(model$capabilities$max_context, 56L)
+  for (h in c(4L, 8L, 9L)) {
+    limit <- timesfm_usable_context(h, timesfm_synthetic_config())
+    expect_identical(limit, if (h == 9L) 48L else 56L)
+    for (n in limit + -1:1) {
+      x <- series(n)
+      kept <- utils::tail(x, min(n, limit))
+      expected <- direct(kept, h)
+      expect_equal(engine(x, h), expected)
+      expect_equal(direct(x, h), expected)
+      # The oracle can tell one point apart: nothing more was dropped.
+      differs(expected, direct(utils::tail(kept, length(kept) - 1L), h))
+    }
+  }
 })

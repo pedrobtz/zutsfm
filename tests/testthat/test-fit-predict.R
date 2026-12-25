@@ -56,7 +56,9 @@ test_that("unknown series in new_data are rejected", {
   model <- zuk_pretrained("stub")
   fit <- zuk_fit(y ~ 1, data = train, model = model, index = "t", id = "store")
   future <- data.frame(store = "z", t = 11:12)
-  expect_error(predict(fit, new_data = future), "No fitted history")
+  error <- expect_error(predict(fit, new_data = future), class = "zuk_error_capability")
+  expect_identical(error$capability, "series_history")
+  expect_identical(error$requested, "z")
 })
 
 # --- regression: series keys are labels, not factor level codes --------------
