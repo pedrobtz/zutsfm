@@ -73,6 +73,9 @@
 <h2 class="page-header" data-toc-text="development version" id="zutsfm-development-version">zutsfm (development version)<a class="anchor" aria-label="anchor" href="#zutsfm-development-version"></a></h2>
 <ul><li>Initial version.</li>
 <li>Renamed from zukzeit to zutsfm before any CRAN release. Function, class and option names keep their <code>zuk</code> prefix.</li>
+<li>
+<code>autogluon/chronos-2-small</code> (28M parameters, 112 MB) is a supported catalogue row, pinned to revision <code>ddec0131</code>. It runs on the native Chronos-2 port, which now accepts both pinned Chronos-2 configurations and refuses any other, including hybrids of the two.</li>
+<li>Chronos-2 parity now covers every input mode for both checkpoints: multivariate targets, past-only covariates, the full 8192-point context, and context truncation join the existing univariate, known-future covariate and independent-batch fixtures (<a href="https://github.com/pedrobtz/zutsfm/issues/11" class="external-link">#11</a>).</li>
 </ul></div>
   </div>
 

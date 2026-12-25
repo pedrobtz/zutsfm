@@ -98,11 +98,11 @@
 
     
     
-<p>This article walks the three supported checkpoints end to end: what
+<p>This article walks the three supported architectures end to end: what
 they are, how to forecast with them, how capabilities decide what you
 may ask, and what Chronos-2 can do that the others cannot.</p>
 <p>Chunks are not evaluated when the site is built, because doing so
-would download about 1.4 GB of weights and needs the <code>torch</code>
+would download about 1.5 GB of weights and needs the <code>torch</code>
 runtime. Every output below was produced by running the code exactly as
 written.</p>
 <div class="section level2">
@@ -119,22 +119,27 @@ committing to a download.</p>
 <span><span class="co">#&gt;                          model_id architecture max_context  n_params</span></span>
 <span><span class="co">#&gt; 1 google/timesfm-2.5-200m-pytorch      timesfm       16256 231289280</span></span>
 <span><span class="co">#&gt; 2                amazon/chronos-2     chronos2        8192 119477664</span></span>
-<span><span class="co">#&gt; 3             Datadog/Toto-2.0-4m        toto2        4096   4144456</span></span>
+<span><span class="co">#&gt; 3       autogluon/chronos-2-small     chronos2        8192  27934624</span></span>
+<span><span class="co">#&gt; 4             Datadog/Toto-2.0-4m        toto2        4096   4144456</span></span>
 <span><span class="co">#&gt;   size_bytes cached</span></span>
 <span><span class="co">#&gt; 1  925181104   TRUE</span></span>
 <span><span class="co">#&gt; 2  477930472   TRUE</span></span>
-<span><span class="co">#&gt; 3   16582848   TRUE</span></span></code></pre></div>
-<p>The three are complementary rather than ranked. TimesFM has by far
-the longest context. Toto is 56x smaller than TimesFM and the natural
-default for CPU work. Chronos-2 is the only one that accepts
-covariates:</p>
+<span><span class="co">#&gt; 3  111749048   TRUE</span></span>
+<span><span class="co">#&gt; 4   16582848   TRUE</span></span></code></pre></div>
+<p>The three architectures are complementary rather than ranked. TimesFM
+has by far the longest context. Toto is 56x smaller than TimesFM and the
+natural default for CPU work. Chronos-2 is the only one that accepts
+covariates, and it comes in two sizes:
+<code>autogluon/chronos-2-small</code> is the same model at a quarter of
+the parameters, with every input mode of the full one.</p>
 <div class="sourceCode" id="cb2"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/zuk_models.html">zuk_models</a></span><span class="op">(</span><span class="op">)</span><span class="op">[</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"architecture"</span>, <span class="st">"multivariate"</span>, <span class="st">"past_covariates"</span>,</span>
 <span>                 <span class="st">"future_covariates"</span><span class="op">)</span><span class="op">]</span></span>
 <span><span class="co">#&gt;   architecture multivariate past_covariates future_covariates</span></span>
 <span><span class="co">#&gt; 1      timesfm        FALSE           FALSE             FALSE</span></span>
 <span><span class="co">#&gt; 2     chronos2         TRUE            TRUE              TRUE</span></span>
-<span><span class="co">#&gt; 3        toto2        FALSE           FALSE             FALSE</span></span></code></pre></div>
+<span><span class="co">#&gt; 3     chronos2         TRUE            TRUE              TRUE</span></span>
+<span><span class="co">#&gt; 4        toto2        FALSE           FALSE             FALSE</span></span></code></pre></div>
 <p>Those flags describe executable behaviour, not intent. A
 <code>TRUE</code> means there is a code path with fixtures behind
 it.</p>
@@ -189,9 +194,9 @@ request against it <em>before</em> any download or tensor work.</p>
 <span><span class="co">#&gt;   past_covariates:   TRUE        future_covariates: TRUE</span></span>
 <span><span class="co">#&gt;   static_covariates: FALSE        fine_tunable: FALSE</span></span>
 <span><span class="co">#&gt;   license:           Apache-2.0</span></span></code></pre></div>
-<p>Chronos-2 emits 21 trained quantile levels; TimesFM and Toto emit
-nine. Asking for a level a checkpoint was not trained on is refused,
-with the supported set in the message:</p>
+<p>Chronos-2 emits 21 trained quantile levels and Chronos-2 Small 13;
+TimesFM and Toto emit nine. Asking for a level a checkpoint was not
+trained on is refused, with the supported set in the message:</p>
 <div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://generics.r-lib.org/reference/forecast.html" class="external-link">forecast</a></span><span class="op">(</span><span class="va">model</span>, <span class="va">series</span>, h <span class="op">=</span> <span class="fl">14</span>, index <span class="op">=</span> <span class="st">"day"</span>, target <span class="op">=</span> <span class="st">"demand"</span>,</span>
 <span>         quantile_levels <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.1</span>, <span class="fl">0.123</span>, <span class="fl">0.9</span><span class="op">)</span><span class="op">)</span></span>

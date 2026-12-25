@@ -250,19 +250,29 @@
 <td>supported native point and 0.1–0.9 quantile inference</td>
 </tr>
 <tr>
-<td>TTM (TinyTimeMixer)</td>
-<td><code>ibm-granite/granite-timeseries-ttm-r2</code></td>
-<td>registered scaffold; deferred until point-only output is supported</td>
+<td>Toto 2.0 4M</td>
+<td><code>Datadog/Toto-2.0-4m</code></td>
+<td>supported native 0.1–0.9 quantile inference</td>
 </tr>
 <tr>
 <td>Chronos-2</td>
 <td><code>amazon/chronos-2</code></td>
-<td>unregistered until the required native <code>0.1.0</code> port passes conformance and parity</td>
+<td>supported native inference, 21 quantile levels; multivariate targets, past-only and known-future covariates</td>
+</tr>
+<tr>
+<td>Chronos-2 Small</td>
+<td><code>autogluon/chronos-2-small</code></td>
+<td>supported, the same architecture at 28M parameters (112 MB), 13 quantile levels; the same input modes</td>
+</tr>
+<tr>
+<td>TTM (TinyTimeMixer)</td>
+<td><code>ibm-granite/granite-timeseries-ttm-r2</code></td>
+<td>registered scaffold; deferred until point-only output is supported</td>
 </tr>
 </tbody>
 </table>
-<p>TimesFM is marked supported because it passes both the architecture conformance gate and every committed numerical-parity fixture against the pinned official implementation.</p>
-<p>The release roadmap adds Toto 2.0 4M and a new native Chronos-2 port before <code>0.1.0</code>; Granite PatchTST-FM and Sundial are the selected later capability representatives. Planned models do not appear in <code><a href="reference/zuk_models.html">zuk_models()</a></code> until their metadata and executable support gates are complete.</p>
+<p>A row is supported only after it passes both the architecture conformance gate and every committed numerical-parity fixture against the pinned official implementation, at its pinned checkpoint revision. The two Chronos-2 rows share one port and each has its own fixtures, one per input mode: univariate, multivariate, past-only covariate, known-future covariate, independent batch, and the full 8192-point context.</p>
+<p>Granite PatchTST-FM and Sundial are the selected later capability representatives. Planned models do not appear in <code><a href="reference/zuk_models.html">zuk_models()</a></code> until their metadata and executable support gates are complete.</p>
 <p><code><a href="reference/zuk_models.html">zuk_models()</a></code> is package-owned: <code>supported</code> means the checkpoint has passed <code>zutsfm</code>’s release gates, not that another package registered a constructor in the current session.</p>
 <div class="section level4">
 <h4 id="horizon-and-effective-context">Horizon and effective context<a class="anchor" aria-label="anchor" href="#horizon-and-effective-context"></a>
