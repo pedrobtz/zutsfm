@@ -139,7 +139,23 @@ zuk_parsnip_fit <- function(formula, data, model_id, revision = NULL,
     ...
   )
   if (!is.null(context_length)) {
-    check_context_length(model$capabilities, context_length)
+    # The value replaces max_context directly, so it gets the same validation
+    # new_zuk_capabilities() gives a declared one: -5 used to keep all but the
+    # five oldest values, and 2.7 became 2.
+    valid <- is.numeric(context_length) && length(context_length) == 1L &&
+      is.finite(context_length) && context_length >= 1 &&
+      context_length == floor(context_length)
+    if (!valid) {
+      zuk_abort_context_length(
+        "{.arg context_length} must be one positive whole number.",
+        model_id = model$model_id,
+        revision = model$revision,
+        requested = context_length,
+        supported = model$capabilities$max_context
+      )
+    }
+    check_context_length(model$capabilities, context_length,
+                         model$model_id, model$revision)
     model$capabilities$max_context <- as.integer(context_length)
   }
   zuk_fit(formula, data = data, model = model, index = index, id = id,
