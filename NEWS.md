@@ -29,15 +29,15 @@
 * Every port checks each tensor's shape and storage type, and each pinned
   configuration field, when it loads, so an incompatible checkpoint is a
   `zuk_error_checkpoint` before any handle is cached (#50, #67, #68, #71).
-  Error text from jsonlite, zulm or hfhub is shown as text and never run as
-  a cli template (#51).
+  Error text from a downloaded file or an upstream package is shown as text
+  and never run as a message template (#51).
 * Input that used to be forecast silently wrong is refused with a
   recoverable `zuk_error_capability` or `zuk_error_context_length`: a series
   whose last value is `NA` (#55); in a grouped task, an `NA` after a row's
-  first observation (#57); a tsibble with several key variables (use
+  first observation (#57); a `tsibble` with several key variables (use
   `TSFM()`), duplicated series-and-index rows (#53), or implicit gaps
   (#65); covariates that are not finite numbers, and a `future` frame whose
-  index is not the forecast's (#58); a Toto context shorter than one
+  index does not match the forecast (#58); a Toto context shorter than one
   32-point patch (#69); a vector `h`, a value beyond the float32 range, or
   a `zuk_reg()` `context_length` that is not one positive whole number
   (#61, #62).

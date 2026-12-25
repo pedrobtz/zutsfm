@@ -335,13 +335,13 @@ cached handle or deleting downloaded files.
 - **Missing values are dropped, not modelled.** A series' `NA` values are
   removed before the forward pass. A series whose last value is `NA` is
   refused, because the forecast would be dated from the wrong row. So is a
-  tsibble with implicit gaps, and, in a grouped Chronos-2 task, an `NA` after
+  `tsibble` with implicit gaps, and, in a grouped Chronos-2 task, an `NA` after
   a row's first observation. Toto needs at least one 32-point patch of
   context.
 - **Chronos-2 quantiles are sorted.** Its quantile heads can cross, most
   often on intermittent series, so each step is sorted over the trained
   levels before the requested ones are taken. Where upstream's heads cross,
-  zutsfm's values differ from upstream `predict_quantiles()`.
+  these values differ from upstream `predict_quantiles()`.
 - **Reference fixtures are not bit-reproducible across machines.** Regenerating
   under the same pinned environment on different hardware moves expected outputs
   by a couple of float32 ulps, which is why parity uses an `atol`/`rtol` budget.
