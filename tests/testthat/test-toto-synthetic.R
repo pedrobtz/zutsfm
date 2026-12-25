@@ -132,3 +132,25 @@ test_that("zulm computes what the torch module computed, on any weights", {
     expect_close_f32(actual[[i]], expected, atol = fixture$atol, rtol = fixture$rtol)
   }
 })
+
+test_that("a handle restored from a saved session is a classed, recoverable error", {
+  model <- toto_synthetic_model()
+  path <- withr::local_tempfile(fileext = ".rds")
+  saveRDS(model, path)
+  restored <- readRDS(path)
+
+  # zulm's store does not survive serialisation; the engine says what to do
+  # rather than passing on zulm's own condition.
+  error <- expect_error(
+    zuk_run_batches(restored, list(as.numeric(1:64)), 4L, c(0.1, 0.5, 0.9)),
+    class = "zuk_error_capability"
+  )
+  expect_s3_class(error, "zuk_error_recoverable")
+  expect_identical(error$capability, "model_handle")
+  expect_identical(error$model_id, "synthetic/toto")
+  expect_error(
+    forecast(restored, data.frame(t = 1:64, y = as.numeric(1:64)), h = 4,
+             index = "t", target = "y"),
+    class = "zuk_error_capability"
+  )
+})

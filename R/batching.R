@@ -350,6 +350,27 @@ group_chunks <- function(ids, batch_size) {
   chunks
 }
 
+# Run one call into an architecture. A zulm store does not survive
+# serialisation, so a handle restored with readRDS() fails on its first
+# forward pass; that is the caller's to fix, by loading the model again.
+zuk_call_architecture <- function(model, expr, call = rlang::caller_env()) {
+  tryCatch(expr, zulm_stale_error = function(e) {
+    zuk_abort_capability(
+      c(
+        "This model handle is no longer valid.",
+        "x" = "Its zulm tensors did not survive {.fn saveRDS} or a saved R session.",
+        "i" = "Load the model again with {.fn zuk_pretrained}."
+      ),
+      model_id = model$model_id,
+      revision = model$revision,
+      capability = "model_handle",
+      requested = "a handle restored from a saved session",
+      supported = "a handle loaded in this session",
+      call = call
+    )
+  })
+}
+
 subset_groups <- function(groups, index) {
   list(id = groups$id[index], target = groups$target[index],
        future = groups$future[index])
@@ -460,13 +481,13 @@ zuk_run_batches <- function(model, contexts, horizons, quantile_levels,
     }
     for (g in chunks) {
       zuk_check_user_interrupt()
-      res <- if (is.null(groups)) {
+      res <- zuk_call_architecture(model, if (is.null(groups)) {
         model$predict_batch_fn(contexts[g], horizons[g], quantile_levels,
                                device = device)
       } else {
         model$predict_batch_fn(contexts[g], horizons[g], quantile_levels,
                                device = device, groups = subset_groups(groups, g))
-      }
+      })
       # A grouped call answers for its target rows only.
       if (!is.null(groups)) g <- g[groups$target[g]]
       if (!is.list(res) || length(res) != length(g)) {
@@ -505,7 +526,9 @@ zuk_run_batches <- function(model, contexts, horizons, quantile_levels,
     lapply(seq_len(n), function(i) {
       zuk_check_user_interrupt()
       validate_quantile_matrix(
-        model$predict_fn(contexts[[i]], horizons[[i]], quantile_levels),
+        zuk_call_architecture(
+          model, model$predict_fn(contexts[[i]], horizons[[i]], quantile_levels)
+        ),
         horizons[[i]], quantile_levels, model
       )
     })
