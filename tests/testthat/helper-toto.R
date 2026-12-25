@@ -3,15 +3,15 @@
 # Unlike the TimesFM helper this is *not* reduced, and cannot be:
 # `toto_constructor()` validates every dimension against the pinned
 # configuration, so a smaller variant is refused before construction. Going
-# around it with `toto_module()` would buy a smaller model at the cost of
-# testing the constructor, which is a worse trade -- and it would buy little,
-# since construction takes 0.2s and the whole file runs in about the same time
-# as the reduced TimesFM one.
+# around it would buy a smaller model at the cost of testing the constructor,
+# which is a worse trade -- and it would buy little, since construction takes
+# 0.2s and the whole file runs in about the same time as the reduced TimesFM
+# one.
 #
 # The point is that no checkpoint is downloaded. The structural invariants ---
 # batch/loop agreement, determinism, monotone quantiles, the unobserved-patch
 # masking --- hold for any weights, so they run on every platform rather than
-# only where the 16 MB checkpoint is cached.
+# only where the 16 MB checkpoint is cached. Nothing here needs `torch`.
 toto_synthetic_config <- function() {
   list(
     architecture = "toto2",
@@ -43,27 +43,65 @@ toto_synthetic_config <- function() {
   )
 }
 
-# `sd` is the weights' scale. The default keeps the forecast close to the
-# scaler's location, which the structural tests want; the cross-runtime test
-# uses 1, the scale u-muP trains at, so that the network moves the forecast.
+# The checkpoint's tensor shapes, row-major [out, in] as the safetensors
+# header records them, in the order of toto_weight_map(). Derived from the
+# configuration rather than from a module, so no tensor runtime is needed;
+# toto_zulm_store() refuses a missing or extra name, and a wrong shape fails
+# in the graph.
+toto_synthetic_shapes <- function(config = toto_synthetic_config()) {
+  d <- as.integer(config$d_model)
+  hidden <- 4L * d
+  inputs <- 2L * as.integer(config$patch_size)
+  outputs <- as.integer(config$patch_size) * length(config$quantiles)
+  heads <- as.integer(config$num_heads)
+  qkv <- heads * (2L * as.integer(config$qk_dim) + as.integer(config$v_dim))
+  ff <- as.integer(config$d_ff)
+  mlp <- function(prefix, n_in, n_out) {
+    stats::setNames(
+      list(c(hidden, n_in), hidden, c(n_out, hidden), n_out, c(n_out, n_in), n_out),
+      paste0(prefix, c(".linear1.weight", ".linear1.bias", ".linear2.weight",
+                       ".linear2.bias", ".skip_proj.weight", ".skip_proj.bias"))
+    )
+  }
+  shapes <- mlp("patch_proj", inputs, d)
+  for (idx in seq_len(as.integer(config$num_layers)) - 1L) {
+    l <- sprintf("transformer.layers.%d", idx)
+    shapes <- c(shapes, stats::setNames(
+      list(c(qkv, d), qkv, c(d, heads * as.integer(config$v_dim)), d,
+           as.integer(config$qk_dim), integer(), integer(), c(2L * ff, d), c(d, ff)),
+      paste0(l, c(".attn.in_proj.weight", ".attn.in_proj.bias",
+                  ".attn.out_proj.weight", ".attn.out_proj.bias",
+                  ".attn._pds.per_dim_scale", ".attn_tau", ".mlp_tau",
+                  ".ffn.fc1.weight", ".ffn.fc2.weight"))
+    ))
+  }
+  c(shapes, mlp("output_head.param_projection.proj", d, outputs))
+}
+
+# Random weights as R arrays in the layout zulm::zl_safetensors_read()
+# returns: a tensor of shape c(out, in) is the array c(in, out). The two
+# residual gains per layer are 0-dimension scalars, fixed at 0.5. `sd` is the
+# weights' scale. The default keeps the forecast close to the scaler's
+# location, which the structural tests want; the cross-runtime fixture uses 1,
+# the scale u-muP trains at, so that the network moves the forecast.
 toto_synthetic_weights <- function(config = toto_synthetic_config(),
                                    seed = 20260904L, sd = 0.05) {
-  torch::torch_manual_seed(seed)
-  module <- toto_module(config)
-  map <- toto_weight_map(config)
-  shapes <- module$state_dict()
-  weights <- lapply(names(map), function(source) {
-    shape <- dim(shapes[[map[[source]]]])
-    # The two residual gains are 0-dimension scalars, not shaped tensors.
-    if (!length(shape)) {
-      torch::torch_scalar_tensor(0.5)
-    } else {
-      torch::torch_randn(shape) * sd
-    }
-  })
-  stats::setNames(weights, names(map))
+  shapes <- toto_synthetic_shapes(config)
+  withr::with_seed(seed, lapply(shapes, function(shape) {
+    if (!length(shape)) return(0.5)
+    values <- stats::rnorm(prod(shape), sd = sd)
+    if (length(shape) == 1L) values else array(values, rev(shape))
+  }))
 }
 
 toto_synthetic_model <- function(config = toto_synthetic_config()) {
   toto_constructor(config, toto_synthetic_weights(config))
+}
+
+# A frozen reference on synthetic weights; see fixtures/README.md.
+read_toto_synthetic_fixture <- function(name) {
+  jsonlite::read_json(
+    test_path("fixtures", "toto", "synthetic", paste0(name, ".json")),
+    simplifyVector = FALSE
+  )
 }
