@@ -77,7 +77,10 @@ validate_downloaded_manifest <- function(record, paths) {
   }
   weight <- paths[["model.safetensors"]]
   if (!is.null(weight) && is.finite(record$size_bytes)) {
-    actual <- unname(file.info(weight)$size)
+    # hfhub makes the snapshot file a symlink into blobs/ where it can, and
+    # on Windows file.info() sizes the link rather than its target (#41).
+    # normalizePath() resolves the link on every OS.
+    actual <- unname(file.info(normalizePath(weight, mustWork = FALSE))$size)
     if (!identical(as.numeric(actual), as.numeric(record$size_bytes))) {
       zuk_abort_checkpoint(
         "Checkpoint file {.file model.safetensors} has an unexpected size.",

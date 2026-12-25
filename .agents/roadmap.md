@@ -952,6 +952,10 @@ Close-out on 2026-12-25:
   `device = "auto"` resolved to MPS, the handle ran on the CPU, and every
   forecast was refused as a device mismatch. `R/runtime.R` now resolves a
   zulm port's device to the CPU and reads its weights with zulm;
+- the Windows leg of `parity-zulm` found that `zuk_download()` refused
+  every checkpoint on Windows (#41): hfhub's snapshot files are symlinks,
+  and there `file.info()` sizes the link, not the blob. The size check now
+  measures the resolved path;
 - the torch Toto module stays until Stage 11, as the oracle of the
   cross-runtime test and the source of the synthetic weights' shapes.
 
