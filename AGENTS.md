@@ -23,7 +23,7 @@ Rscript -e 'devtools::document()'              # regenerate man/ and NAMESPACE
 Rscript -e 'testthat::test_local(".")'         # run the testthat suite
 Rscript -e 'devtools::check()'                 # local package check
 R CMD build --no-build-vignettes .             # create a source tarball
-R CMD check --as-cran zuk_*.tar.gz             # release-oriented check
+R CMD check --as-cran zutsfm_*.tar.gz             # release-oriented check
 ```
 
 Install dependencies with `pak::pak()` or `devtools::install_deps()`. Model
