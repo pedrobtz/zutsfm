@@ -2,6 +2,7 @@
 ^\.Rproj\.user$
 ^\.github$
 ^\.agents$
+^\.superpowers$
 ^AGENTS\.md$
 ^CLAUDE\.md$
 ^LICENSE\.md$
