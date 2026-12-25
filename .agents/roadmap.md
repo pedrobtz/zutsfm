@@ -25,8 +25,9 @@ Chronos-2 needs is shipped. Stages 5 and 6 are closed.
 
 The runtime is moving from R `torch` to zulm before `0.1.0` (zulm's design,
 D33; see [zulm is the runtime](#zulm-is-the-runtime-before-010)). Toto has run
-on zulm since Stage 8; Chronos-2 (Stage 9) and TimesFM (Stage 10) follow,
-and Stage 11 removes `torch`. Stage 7, release hardening, comes last.
+on zulm since Stage 8 and Chronos-2 since Stage 9; TimesFM (Stage 10)
+follows, and Stage 11 removes `torch`. Stage 7, release hardening, comes
+last.
 
 | Architecture | Current state | `0.1.0` role |
 |---|---|---|
@@ -34,7 +35,7 @@ and Stage 11 removes `torch`. Stage 7, release hardening, comes last.
 | `ttm` | Registered scaffold; forward pass aborts | Deferred: the selected TTM-R2 checkpoint is point-forecasting, not native-quantile |
 | `timesfm` | Native on R `torch` until Stage 10; conformance and pinned CPU parity pass | **Implemented `0.1.0` general quantile model** |
 | `toto2` | Native on zulm, no LibTorch; conformance and pinned CPU parity pass on every OS | **Implemented `0.1.0` efficient probabilistic model** |
-| `chronos2` | Native on R `torch` until Stage 9; conformance and pinned CPU parity pass for `amazon/chronos-2` and `autogluon/chronos-2-small`, every input mode | **Implemented `0.1.0` multivariate/covariate model** |
+| `chronos2` | Native on zulm, no LibTorch; conformance and pinned CPU parity pass for `amazon/chronos-2` and `autogluon/chronos-2-small`, every input mode, on every OS | **Implemented `0.1.0` multivariate/covariate model** |
 
 The repository already contains useful foundations:
 
@@ -290,7 +291,7 @@ The consumer `0.1.0` ships for is
 needs Chronos-2 on the CPU with past-only input and the quantiles 0.1, 0.5
 and 0.9, from `autogluon/chronos-2-small` (28M parameters), a supported
 catalogue row since Stage 6. Its call is a committed test (the consumer's
-route in `test-parity-chronos2.R`), and Stage 9 must keep it green on zulm.
+route in `test-parity-chronos2.R`), and it has passed on zulm since Stage 9.
 
 ---
 
@@ -426,7 +427,7 @@ the tiers.
 | 5 | Implement and certify Toto 2.0 4M | — | **Implementation complete** |
 | 6 | Add contract v2 and implement native Chronos-2 | — | **Complete** (exit gate met 2026-12-25) |
 | 8 | Run Toto 2.0 4M on zulm; documents adopt the runtime | quick | **Complete** (2026-12-25) |
-| 9 | Run Chronos-2 on zulm | full | Not started |
+| 9 | Run Chronos-2 on zulm | full | **Complete** (2026-12-25) |
 | 10 | Run TimesFM 2.5 on zulm with state-tensor decode | full | Not started |
 | 11 | Remove the `torch` runtime | full | Not started |
 | 7 | Validate all three models and release `0.1.0` | full | **Waits on Stages 8 to 11**; documentation alignment outstanding |
@@ -997,6 +998,30 @@ would not see the port compute anything.
 | Strom's call through `zuk_pretrained()` and `forecast()` | the small checkpoint's `long_context` fixture | `test-parity-chronos2.R` |
 | Distinct groups do not leak; a second target and a past covariate move the forecast | the independent-batch fixture; 100 times the parity budget | `test-parity-chronos2.R` |
 | Contract v2 conformance | `zuk_check_architecture()` | `test-parity-chronos2.R` |
+
+Close-out on 2026-12-25:
+
+- `R/chronos2-zulm.R` holds the network as one zulm graph per input
+  shape; `R/chronos2-module.R` and `R/chronos2-inference.R`, the torch
+  port, are deleted. The group pass projects in the time layout and then
+  swaps the heads' sequence and batch axes, because projecting after the
+  swap made each time step a matrix-vector product and cost 20 percent of
+  the call;
+- both masks use the reference's most negative float32, not `-Inf`, so a
+  group-pass query whose keys are all masked (a padded step that no row of
+  its task observes) averages as the reference does;
+- all 22 fixtures pass on zulm. The worst parity headroom is 9.6 percent of
+  budget (`amazon/chronos-2`, `long_horizon`), against 4.0 percent for the
+  torch port on the same fixture; for the small checkpoint it is 8.6
+  percent, also `long_horizon`;
+- Strom's call (`autogluon/chronos-2-small`, 8192 values, 72 hourly
+  steps, three quantiles) takes 0.82 s of CPU on zulm at its default of one
+  thread on an Apple M1, against 0.19 s for `torch` at one thread: 4.4
+  times slower. The cause is the f32 product: on this machine LibTorch's
+  goes through Accelerate at 557 GFLOP/s where ggml's NEON kernel reaches
+  50, a gap zulm's design (§7.7) accepts for `0.1.0`. On AVX2 zulm
+  measured TimesFM's block at parity with `torch` (its Stage 13). With
+  `zulm::zl_threads(4)` the call takes 0.46 s.
 
 ### Stage 10 — TimesFM 2.5 on zulm with state-tensor decode
 

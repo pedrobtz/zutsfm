@@ -148,14 +148,14 @@ The programmatic catalogue is the source of truth:
 zuk_models() # safe default: supported checkpoints only
 ```
 
-| Model | id | Status |
-|-------|----|--------|
-| Stub | `stub` | executable random-walk test fixture; not a foundation model |
-| TimesFM 2.5 | `google/timesfm-2.5-200m-pytorch` | supported native point and 0.1–0.9 quantile inference |
-| Toto 2.0 4M | `Datadog/Toto-2.0-4m` | supported native 0.1–0.9 quantile inference |
-| Chronos-2 | `amazon/chronos-2` | supported native inference, 21 quantile levels; multivariate targets, past-only and known-future covariates |
-| Chronos-2 Small | `autogluon/chronos-2-small` | supported, the same architecture at 28M parameters (112 MB), 13 quantile levels; the same input modes |
-| TTM (TinyTimeMixer) | `ibm-granite/granite-timeseries-ttm-r2` | registered scaffold; deferred until point-only output is supported |
+| Model | id | Runtime | Status |
+|-------|----|---------|--------|
+| Stub | `stub` | plain R | executable random-walk test fixture; not a foundation model |
+| TimesFM 2.5 | `google/timesfm-2.5-200m-pytorch` | R `torch` (LibTorch) until it moves to zulm | supported native point and 0.1–0.9 quantile inference |
+| Toto 2.0 4M | `Datadog/Toto-2.0-4m` | zulm, CPU | supported native 0.1–0.9 quantile inference |
+| Chronos-2 | `amazon/chronos-2` | zulm, CPU | supported native inference, 21 quantile levels; multivariate targets, past-only and known-future covariates |
+| Chronos-2 Small | `autogluon/chronos-2-small` | zulm, CPU | supported, the same architecture at 28M parameters (112 MB), 13 quantile levels; the same input modes |
+| TTM (TinyTimeMixer) | `ibm-granite/granite-timeseries-ttm-r2` | none | registered scaffold; deferred until point-only output is supported |
 
 A row is supported only after it passes both the architecture conformance gate
 and every committed numerical-parity fixture against the pinned official
@@ -237,10 +237,11 @@ cached handle or deleting downloaded files.
 - **Contract v1 is univariate and quantile-only.** No covariates, multivariate
   targets, sample paths, or fine-tuning. These are declared `FALSE` and rejected
   before inference rather than silently ignored.
-- **CPU is the certified baseline.** Toto runs on zulm, which is CPU-only
-  until it has a GPU backend, so its handle is always on the CPU and needs no
-  LibTorch. TimesFM and Chronos-2 still run on R `torch` until they move to
-  zulm; on them CUDA and MPS resolve and run, but are not numerically
+- **CPU is the certified baseline.** Toto and Chronos-2 run on zulm, which
+  is CPU-only until it has a GPU backend, so their handles are always on the
+  CPU and need no LibTorch. zulm computes on one thread unless
+  `zulm::zl_threads()` sets more. TimesFM still runs on R `torch` until it
+  moves to zulm; on it CUDA and MPS resolve and run, but are not numerically
   certified, since the parity fixtures are CPU references. A handle is bound
   to the device it was loaded on and refuses inference on another.
 - **`TSFM()` is not batched.** fabletools evaluates one key at a time. Use
