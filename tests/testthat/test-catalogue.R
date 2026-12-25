@@ -99,3 +99,21 @@ test_that("scaffold checkpoints fail before download", {
   expect_identical(error$capability, "model_state")
   expect_identical(error$requested, "scaffold")
 })
+
+test_that("every published record names a registered architecture", {
+  # `zuk_resolve_config()` takes the architecture straight from the catalogue
+  # record rather than reading `config.json`, so the catalogue is the only
+  # thing between a published entry and a missing constructor.
+  records <- zuk_catalogue_records()
+  expect_gt(length(records), 0L)
+
+  for (record in records) {
+    architecture <- record$architecture
+    expect_true(
+      is.character(architecture) && length(architecture) == 1L &&
+        !is.na(architecture) && nzchar(architecture),
+      info = record$model_id
+    )
+    expect_true(zuk_registry_has(architecture), info = record$model_id)
+  }
+})

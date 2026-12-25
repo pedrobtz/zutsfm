@@ -165,26 +165,32 @@ test_that("unknown revisions and unregistered architectures fail before download
   expect_false(reached_download)
 })
 
-test_that("every supported checkpoint loads through the public loader", {
-  # Regression: the port tests construct handles by calling each architecture's
-  # constructor directly, which bypasses zuk_pretrained() entirely. Deriving the
-  # architecture from config.json rather than from the curated record left two
-  # of three supported checkpoints unloadable through the documented path --
-  # Toto's config names no architecture, and Chronos-2 names a class no alias
-  # covers -- and nothing caught it.
-  # This one walks every supported row, so it needs all of them.
-  for (architecture in zuk_models()$architecture) skip_unless_checkpoint(architecture)
+# Regression: the port tests construct handles by calling each architecture's
+# constructor directly, which bypasses zuk_pretrained() entirely. Deriving the
+# architecture from config.json rather than from the curated record left two of
+# three supported checkpoints unloadable through the documented path -- Toto's
+# config names no architecture, and Chronos-2's names `t5` -- and nothing
+# caught it.
+#
+# One test per catalogue row rather than one loop over all of them: a single
+# test would skip unless every checkpoint is enabled, so the `toto2` tier that
+# models.yaml runs on every gated pull request would never reach the loader.
+for (row_index in seq_len(nrow(zuk_models()))) {
+  local({
+    row <- zuk_models()[row_index, ]
+    test_that(sprintf("%s loads through the public loader", row$model_id), {
+      skip_unless_checkpoint(row$architecture)
+      withr::defer(zuk_unload())
 
-  supported <- zuk_models()
-  for (index in seq_len(nrow(supported))) {
-    model <- zuk_pretrained(supported$model_id[[index]])
-    expect_s3_class(model, "zuk_model")
-    expect_identical(model$architecture, supported$architecture[[index]])
-    expect_identical(model$model_id, supported$model_id[[index]])
-    expect_identical(model$capabilities$max_context, supported$max_context[[index]])
-    zuk_unload()
-  }
-})
+      model <- zuk_pretrained(row$model_id)
+      expect_s3_class(model, "zuk_model")
+      expect_identical(model$architecture, row$architecture)
+      expect_identical(model$model_id, row$model_id)
+      expect_identical(model$revision, row$revision)
+      expect_identical(model$capabilities$max_context, row$max_context)
+    })
+  })
+}
 
 test_that("a manifest file that hfhub linked into its blobs is sized at the blob", {
   # hfhub's snapshot files are symlinks wherever the cache supports them,

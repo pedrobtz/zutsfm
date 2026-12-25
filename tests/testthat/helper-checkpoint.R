@@ -11,11 +11,16 @@
 #   ZUK_RUN_CHECKPOINT_TEST=toto2           just Toto
 #   ZUK_RUN_CHECKPOINT_TEST=toto2,chronos2  those two
 #   unset                                    none
+#
+# Parsed leniently, since it is typed by hand: `TRUE` means `true`, and
+# `true,toto2` enables everything rather than reducing to Toto.
 checkpoint_tests_enabled <- function(architecture) {
-  requested <- Sys.getenv("ZUK_RUN_CHECKPOINT_TEST")
-  if (!nzchar(requested)) return(FALSE)
-  if (identical(requested, "true")) return(TRUE)
-  architecture %in% trimws(strsplit(requested, ",", fixed = TRUE)[[1]])
+  requested <- trimws(strsplit(
+    tolower(Sys.getenv("ZUK_RUN_CHECKPOINT_TEST")), ",", fixed = TRUE
+  )[[1]])
+  requested <- requested[nzchar(requested)]
+  if (!length(requested)) return(FALSE)
+  "true" %in% requested || tolower(architecture) %in% requested
 }
 
 skip_unless_checkpoint <- function(architecture) {

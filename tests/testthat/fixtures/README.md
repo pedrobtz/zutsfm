@@ -110,17 +110,14 @@ ZUK_RUN_CHECKPOINT_TEST=toto2,chronos2   # 606 MB, both Chronos-2 checkpoints
 ZUK_RUN_CHECKPOINT_TEST=true             # all four, about 1.5 GB
 ```
 
-Roughly what each buys, from the default suite upwards:
+The value is case-insensitive, and `true` anywhere in the list enables every
+tier. Exact test counts are deliberately not recorded here: they change with
+every test added anywhere in the package.
 
-| Setting | Tests | Download |
-|---|---|---|
-| unset | 744 | none |
-| `toto2` | 788 | 16 MB |
-| `toto2,chronos2` | 996 | 606 MB |
-| `true` | 1080 | 1.5 GB |
-
-CI runs the unset tier on every configuration, which is what CRAN sees, plus
-`toto2` on every push, and the full set on every OS on `main` (models.yaml).
+CI runs the unset tier on every R CMD check configuration, which is what
+CRAN sees, plus `toto2` on every gated pull request, and `true` on every OS
+in the full profile: the weekly schedule, a dispatch, or a `full-ci` pull
+request (models.yaml).
 
 Nothing here needs the checkpoints to test *structure*. Each architecture also
 has a synthetic-weight helper that exercises batch/loop agreement, determinism,
