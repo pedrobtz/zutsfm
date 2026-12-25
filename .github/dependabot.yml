@@ -1,0 +1,16 @@
+# The Python environment under .agents/ generates the parity fixtures in
+# tests/testthat/fixtures/. It is frozen on purpose. A fixture records the
+# upstream source and checkpoint revisions it came from, and a newer
+# torch or transformers changes reference outputs. Moving it means
+# regenerating and re-reviewing every fixture, which is a deliberate
+# change and not a bot's. Every pip update there is ignored, security
+# updates included.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /.agents
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0
+    ignore:
+      - dependency-name: "*"

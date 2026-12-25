@@ -1,0 +1,24 @@
+# Holds .agents/assurance.md to the portfolio's assurance standard, and the
+# package's own workflows to ci.md's gating rule (r-actions assurance.yml).
+# It takes seconds and is not gated. The file it checks is Markdown under a
+# dot directory, which the gate counts as documentation.
+on:
+  pull_request:
+  workflow_dispatch:
+
+name: assurance
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  assurance:
+    uses: pedrobtz/r-actions/.github/workflows/assurance.yml@v1
+    with:
+      # Every job a pull request starts is gated through changes.yml
+      # (models.yaml, #23), so an ungated one fails rather than warns.
+      ungated-jobs: fail
