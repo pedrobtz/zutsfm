@@ -1,3 +1,9 @@
+# Frozen environment for .agents/generate-timesfm-reference.py only. It is used
+# by hand, locally, against the revision-pinned official checkpoints that
+# script names, so the committed parity fixtures reproduce exactly.
+# Dependabot alerts on these pins are dismissed as tolerable risk on that
+# basis (2026-12-25). Upgrade the pins before loading any other checkpoint.
+
 # Pinned environment for generate-timesfm-reference.py.
 # The TimesFM package itself is imported from the pinned source checkout.
 numpy==1.26.4
