@@ -11,9 +11,8 @@ how to forecast with them, how capabilities decide what you may ask, and what
 Chronos-2 can do that the others cannot.
 
 Chunks are not evaluated when the site is built, because doing so would
-download about 1.5 GB of weights, and TimesFM still needs the LibTorch
-runtime until it moves to zulm, as Toto and Chronos-2 have. Every output
-below was produced by running the code exactly as written.
+download about 1.5 GB of weights. Every output below was produced by
+running the code exactly as written.
 
 ## What is available
 

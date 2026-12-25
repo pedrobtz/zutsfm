@@ -151,7 +151,7 @@ zuk_models() # safe default: supported checkpoints only
 | Model | id | Runtime | Status |
 |-------|----|---------|--------|
 | Stub | `stub` | plain R | executable random-walk test fixture; not a foundation model |
-| TimesFM 2.5 | `google/timesfm-2.5-200m-pytorch` | R `torch` (LibTorch) until it moves to zulm | supported native point and 0.1–0.9 quantile inference |
+| TimesFM 2.5 | `google/timesfm-2.5-200m-pytorch` | zulm, CPU | supported native point and 0.1–0.9 quantile inference |
 | Toto 2.0 4M | `Datadog/Toto-2.0-4m` | zulm, CPU | supported native 0.1–0.9 quantile inference |
 | Chronos-2 | `amazon/chronos-2` | zulm, CPU | supported native inference, 21 quantile levels; multivariate targets, past-only and known-future covariates |
 | Chronos-2 Small | `autogluon/chronos-2-small` | zulm, CPU | supported, the same architecture at 28M parameters (112 MB), 13 quantile levels; the same input modes |
@@ -237,13 +237,11 @@ cached handle or deleting downloaded files.
 - **Contract v1 is univariate and quantile-only.** No covariates, multivariate
   targets, sample paths, or fine-tuning. These are declared `FALSE` and rejected
   before inference rather than silently ignored.
-- **CPU is the certified baseline.** Toto and Chronos-2 run on zulm, which
-  is CPU-only until it has a GPU backend, so their handles are always on the
-  CPU and need no LibTorch. zulm computes on one thread unless
-  `zulm::zl_threads()` sets more. TimesFM still runs on R `torch` until it
-  moves to zulm; on it CUDA and MPS resolve and run, but are not numerically
-  certified, since the parity fixtures are CPU references. A handle is bound
-  to the device it was loaded on and refuses inference on another.
+- **CPU only.** TimesFM, Toto and Chronos-2 run on zulm, which is CPU-only
+  until it has a GPU backend, so their handles are always on the CPU and
+  need no LibTorch. An explicit accelerator request falls back to the CPU
+  with a warning, and a handle refuses inference on another device. zulm
+  computes on one thread unless `zulm::zl_threads()` sets more.
 - **`TSFM()` is not batched.** fabletools evaluates one key at a time. Use
   `forecast(model, panel, h) |> fabletools::as_fable()` for throughput.
 - **`.mean` differs by route.** fabletools derives it from the distribution, so
