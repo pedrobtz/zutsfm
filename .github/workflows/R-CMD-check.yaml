@@ -25,10 +25,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # No leg installs the LibTorch runtime, as CRAN's and r-universe's machines
-  # will not have it: these legs are the standing proof that the suite skips
-  # cleanly without it. The suite with LibTorch, and the checkpoint parity
-  # gates, are the package's own jobs in models.yaml.
+  # Every model runs on zulm, an ordinary package dependency, so these legs
+  # run the whole suite but the checkpoint-gated tests, as CRAN and
+  # r-universe would. The checkpoint parity gates are the package's own
+  # jobs in models.yaml.
   R-CMD-check:
     uses: pedrobtz/r-actions/.github/workflows/r-cmd-check.yml@v1
     with:
