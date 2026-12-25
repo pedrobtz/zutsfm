@@ -1,9 +1,11 @@
 # Portions derived from TimesFM, Copyright 2025 Google LLC.
-# Translated and modified for R/torch by the zutsfm authors.
+# Translated and modified for R by the zutsfm authors.
 # Licensed under Apache-2.0; see inst/COPYRIGHTS and
 # inst/LICENSES/Apache-2.0.txt.
 
-# Exact state-dict layout for the pinned TimesFM 2.5 200M checkpoint.
+# Exact state-dict layout for the pinned TimesFM 2.5 200M checkpoint, as the
+# checkpoint stores it: row-major shapes, so a linear weight is [out, in].
+# The zulm store (R/timesfm-zulm.R) checks every tensor against it.
 
 timesfm_expected_state_spec <- function(config) {
   model_dim <- as.integer(config$hidden_size %||% 1280L)
@@ -73,41 +75,4 @@ timesfm_expected_state_spec <- function(config) {
     "tokenizer.residual_layer.weight"
   )
   c(spec, tokenizer)
-}
-
-validate_timesfm_state_metadata <- function(metadata, config,
-                                             model_id = NA_character_,
-                                             revision = NA_character_) {
-  expected <- timesfm_expected_state_spec(config)
-  missing <- setdiff(names(expected), names(metadata))
-  extra <- setdiff(names(metadata), names(expected))
-  if (length(missing) || length(extra)) {
-    zuk_abort_checkpoint(
-      c(
-        "The TimesFM checkpoint tensor names do not match the pinned layout.",
-        "x" = "Missing: {.val {missing}}.",
-        "x" = "Unexpected: {.val {extra}}."
-      ),
-      model_id = model_id,
-      revision = revision,
-      expected = names(expected),
-      actual = names(metadata)
-    )
-  }
-  for (name in names(expected)) {
-    actual_shape <- as.integer(metadata[[name]]$shape)
-    expected_shape <- as.integer(expected[[name]])
-    if (!identical(actual_shape, expected_shape) ||
-        !identical(metadata[[name]]$dtype, "F32")) {
-      zuk_abort_checkpoint(
-        "Tensor {.val {name}} is incompatible with the pinned TimesFM layout.",
-        model_id = model_id,
-        revision = revision,
-        tensor = name,
-        expected = list(shape = expected_shape, dtype = "F32"),
-        actual = list(shape = actual_shape, dtype = metadata[[name]]$dtype)
-      )
-    }
-  }
-  invisible(metadata)
 }

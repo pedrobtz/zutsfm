@@ -23,17 +23,16 @@ natively, each passing its architecture-conformance and numerical-parity gates.
 All three release models are implemented and the grouped-input contract that
 Chronos-2 needs is shipped. Stages 5 and 6 are closed.
 
-The runtime is moving from R `torch` to zulm before `0.1.0` (zulm's design,
+The runtime moved from R `torch` to zulm before `0.1.0` (zulm's design,
 D33; see [zulm is the runtime](#zulm-is-the-runtime-before-010)). Toto has run
-on zulm since Stage 8 and Chronos-2 since Stage 9; TimesFM (Stage 10)
-follows, and Stage 11 removes `torch`. Stage 7, release hardening, comes
-last.
+on zulm since Stage 8, Chronos-2 since Stage 9 and TimesFM since Stage 10.
+Stage 11 removes `torch`, and Stage 7, release hardening, comes last.
 
 | Architecture | Current state | `0.1.0` role |
 |---|---|---|
 | `stub` | Works end to end; random-walk test fixture | Keeps engine and adapter tests fast |
 | `ttm` | Registered scaffold; forward pass aborts | Deferred: the selected TTM-R2 checkpoint is point-forecasting, not native-quantile |
-| `timesfm` | Native on R `torch` until Stage 10; conformance and pinned CPU parity pass | **Implemented `0.1.0` general quantile model** |
+| `timesfm` | Native on zulm, no LibTorch; conformance and pinned CPU parity pass, the decode through its key-value cache included, on every OS | **Implemented `0.1.0` general quantile model** |
 | `toto2` | Native on zulm, no LibTorch; conformance and pinned CPU parity pass on every OS | **Implemented `0.1.0` efficient probabilistic model** |
 | `chronos2` | Native on zulm, no LibTorch; conformance and pinned CPU parity pass for `amazon/chronos-2` and `autogluon/chronos-2-small`, every input mode, on every OS | **Implemented `0.1.0` multivariate/covariate model** |
 
@@ -231,8 +230,8 @@ same.
 - **Order.** By size and difficulty: Toto 2.0 4M (16 MB, one pass) in
   Stage 8, Chronos-2 (478 MB, one pass) in Stage 9, TimesFM 2.5 (925 MB,
   autoregressive decode over state tensors) in Stage 10, then Stage 11
-  removes `torch`. Until Stage 11, `R/runtime.R` names the ports on zulm;
-  the others still run on `torch`.
+  removes `torch`. Since Stage 10 every port is on zulm, and `R/runtime.R`
+  goes with `torch` in Stage 11.
 
 ### Brulee is not a `0.1.0` backend
 
@@ -428,7 +427,7 @@ the tiers.
 | 6 | Add contract v2 and implement native Chronos-2 | — | **Complete** (exit gate met 2026-12-25) |
 | 8 | Run Toto 2.0 4M on zulm; documents adopt the runtime | quick | **Complete** (2026-12-25) |
 | 9 | Run Chronos-2 on zulm | full | **Complete** (2026-12-25) |
-| 10 | Run TimesFM 2.5 on zulm with state-tensor decode | full | Not started |
+| 10 | Run TimesFM 2.5 on zulm with state-tensor decode | full | **Complete** (2026-12-25) |
 | 11 | Remove the `torch` runtime | full | Not started |
 | 7 | Validate all three models and release `0.1.0` | full | **Waits on Stages 8 to 11**; documentation alignment outstanding |
 
@@ -1069,6 +1068,68 @@ job (925 MB).
 | The real checkpoint conforms, batch and loop included | `zuk_check_architecture()` | `test-parity-timesfm.R` |
 | Batch and loop agree, multi-block decode stays well formed, on reduced random weights | `predict_fn` on each series; sign-flip antisymmetry | `test-timesfm-synthetic.R` |
 
+Close-out on 2026-12-25:
+
+- `R/timesfm-zulm.R` holds the network as zulm graphs, one per input
+  shape; `R/timesfm-module.R`, the torch module, is deleted, and
+  `R/timesfm-inference.R` keeps only what runs on R doubles. A call builds
+  one encode graph and one decode graph, not one per block: every decode
+  step of a call has the same shape, since its mask spans the call's whole
+  cache;
+- the key-value cache is two state tensors per layer of 512 rows, the
+  checkpoint's position budget in patches: 105 MB in f32, declared on the
+  first decode, so a handle that forecasts only one block never holds it.
+  A call lays its series out in consecutive blocks of rows, and its encode
+  writes every row it will read, the decode's slots as zeros, so nothing a
+  previous call left is read: poisoning the cache with NaN between calls
+  changes nothing. Decode steps read the cache through `zl_state_write()`'s
+  return. Reading the plain handle instead passes every test on zulm 0.1.0,
+  because today the handle reads after the write, an order zulm#106 leaves
+  undefined;
+- series decode in groups that need the same number of decode steps, so a
+  group's padded context fits its own position budget and leaves room in
+  the cache. Sharing a batch with a long horizon would otherwise have
+  padded a short horizon's long context past the cache;
+- the masks use the most negative float32, as in Stage 9, so a series with
+  a whole patch of padding stays finite. The reference returns NaN for that
+  case, so no fixture can pin it; a test compares it padded and alone;
+- two fixtures now run past one block: `long_horizon` decodes 1024 steps
+  (the longest horizon the quantile head supports, eight blocks) and
+  `decode_batch` 300 steps for two series together. Their reference ran in
+  float64, because each decoded block feeds back the previous block's
+  rounding: in float32 the reference's own 1024-step output sits 1.4
+  budgets from its float64 output, and the torch port used 2.0 budgets
+  against that float32 output;
+- all seven fixtures pass on zulm. The worst headroom is 16.8 percent of
+  budget (`long_horizon`), against 68.7 percent for the torch port on the
+  same fixture; on the five earlier fixtures it is 5.3 percent
+  (`batch_agreement`), against 5.6 percent for torch;
+- CPU seconds on an Apple M1, one thread for both runtimes, three
+  quantiles, warm handle:
+
+  | Call | `torch` | zulm | zulm / `torch` |
+  |---|---|---|---|
+  | Load | 0.73 | 2.03 | 2.8 |
+  | 1024 values, `h = 24` | 0.32 | 0.34 | 1.07 |
+  | 16256 values, `h = 128` | 2.83 | 5.73 | 2.0 |
+  | 2048 values, `h = 1024` | 2.52 | 1.23 | 0.49 |
+  | 15360 values, `h = 1024` | 4.95 | 6.83 | 1.4 |
+
+  The single-block calls pay the f32 product gap measured in Stage 9. The
+  1024-step decode is twice as fast as the torch port's, which
+  concatenated a growing cache at each step. With `zulm::zl_threads(4)`
+  the four calls take 0.12, 2.24, 0.50 and 2.81 s of elapsed time;
+- the first-call cost, the graphs built on a handle's first call of a
+  shape, is 63 ms for a single block (1024 values, `h = 24`) and 118 ms at
+  the longest supported horizon (2048 values, `h = 1024`, eight blocks),
+  which also allocates the cache;
+- a handle refuses a horizon past 1024, the length of the quantile head,
+  with a classed capability error, as the reference and the engine's
+  pre-flight check do. Called directly it used to fail with an
+  out-of-bounds subscript;
+- the synthetic tests build their weights without `torch`, so they run on
+  every R CMD check leg, which is TimesFM's half of a Stage 11 deliverable.
+
 ### Stage 11 — Remove the `torch` runtime
 
 Remove `torch` once Stages 8 to 10 are merged.
@@ -1081,9 +1142,9 @@ Deliverables:
 - `device` resolves to the CPU alone: retire `zuk_set_device()` and the CUDA
   and MPS branches of the conformance harness, and update the contract
   documents and the device regex;
-- delete Toto's torch module, and build the Toto and TimesFM synthetic
-  weights without `torch`, so their structural tests run on every R CMD
-  check leg;
+- delete Toto's torch module, and build the Toto synthetic weights without
+  `torch` (TimesFM's have been since Stage 10), so their structural tests
+  run on every R CMD check leg;
 - CI: no leg installs LibTorch, and all three parity jobs run on zulm;
   `parity-zulm` folds into them;
 - `.github/dependabot.yml` and the requirements files keep the PyTorch pin,

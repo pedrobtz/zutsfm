@@ -5,7 +5,6 @@
 
 skip_unless_timesfm_checkpoint <- function() {
   skip_unless_checkpoint("timesfm")
-  skip_if_no_torch()
   record <- zuk_catalogue_get("google/timesfm-2.5-200m-pytorch")
   skip_if_not(identical(record$state, "supported"), "TimesFM is not supported.")
   invisible(record)

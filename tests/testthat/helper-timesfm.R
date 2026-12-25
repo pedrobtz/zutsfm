@@ -1,8 +1,9 @@
-# A tiny TimesFM of the same shape as the real one: same layer types, same
-# weight map, same decode path, ~31k parameters instead of 231M. Structural
+# A tiny TimesFM of the same shape as the real one: same layers, same tensor
+# layout, same decode path, ~31k parameters instead of 231M. Structural
 # invariants --- flip antisymmetry, batch/loop agreement, determinism, the
-# positivity clamp --- hold for any weights, so they can be checked here on
-# every platform instead of only where the 925 MB checkpoint is cached.
+# positivity clamp, the key-value cache --- hold for any weights, so they are
+# checked here on every platform instead of only where the 925 MB checkpoint
+# is cached. It runs on zulm, so no LibTorch is needed either.
 timesfm_synthetic_config <- function() {
   list(
     architecture = "timesfm",
@@ -23,16 +24,21 @@ timesfm_synthetic_config <- function() {
   )
 }
 
-timesfm_synthetic_module <- function(config = timesfm_synthetic_config(),
-                                     seed = 20260814L) {
-  torch::torch_manual_seed(seed)
+# Arrays in the layout zulm::zl_safetensors_read() returns: a checkpoint
+# tensor of shape c(out, in) is the array c(in, out). Small weights keep the
+# untrained forward pass in a numerically sane range.
+timesfm_synthetic_weights <- function(config = timesfm_synthetic_config(),
+                                      seed = 20260814L, sd = 0.05) {
   spec <- timesfm_expected_state_spec(config)
-  # Small weights keep the untrained forward pass in a numerically sane range.
-  weights <- lapply(spec, function(shape) torch::torch_randn(shape) * 0.05)
-  module <- timesfm_module(config)
-  timesfm_load_module_weights(module, weights, config)
-  module$eval()
-  module
+  withr::with_seed(seed, lapply(spec, function(shape) {
+    array(stats::rnorm(prod(shape), sd = sd), rev(shape))
+  }))
+}
+
+# The network on zulm, without the constructor, which refuses any
+# configuration but the pinned one.
+timesfm_synthetic_runtime <- function(config = timesfm_synthetic_config(), ...) {
+  timesfm_zulm_runtime(config, timesfm_synthetic_weights(config, ...))
 }
 
 timesfm_test_config <- function() {

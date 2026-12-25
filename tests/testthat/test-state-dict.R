@@ -10,34 +10,28 @@ test_that("the pinned TimesFM state layout captures all names and parameters", {
   expect_equal(sum(vapply(spec, prod, numeric(1))), 231289280)
 })
 
-test_that("the native module has a complete identity weight map", {
-  skip_if_no_torch()
-  config <- timesfm_test_config()
-  module <- timesfm_module(config)
-  map <- timesfm_weight_map(config)
-  expect_length(module$state_dict(), 232L)
-  expect_identical(names(map), unname(map))
-  expect_setequal(names(module$state_dict()), unname(map))
-  expect_true(all(vapply(
-    module$state_dict(), function(x) identical(x$device$type, "meta"), logical(1)
-  )))
-})
+test_that("the zulm store refuses a checkpoint that is not the pinned layout", {
+  config <- timesfm_synthetic_config()
+  weights <- timesfm_synthetic_weights(config)
 
-test_that("TimesFM header validation is exact and classed", {
-  config <- timesfm_test_config()
-  spec <- timesfm_expected_state_spec(config)
-  metadata <- lapply(spec, function(shape) {
-    list(shape = shape, dtype = "F32", data_offsets = c(0, 4))
-  })
-  expect_invisible(validate_timesfm_state_metadata(metadata, config, "id", "rev"))
-
-  metadata[["stacked_xf.0.attn.qkv_proj.weight"]]$shape <- c(1280L, 3840L)
-  error <- expect_error(
-    validate_timesfm_state_metadata(metadata, config, "id", "rev"),
-    class = "zuk_error_checkpoint"
-  )
+  # zulm reads a row-major [out, in] tensor as the array c(in, out); one
+  # stored the other way round is caught before anything is assigned.
+  transposed <- weights
+  transposed[["stacked_xf.0.attn.qkv_proj.weight"]] <-
+    t(transposed[["stacked_xf.0.attn.qkv_proj.weight"]])
+  error <- expect_error(timesfm_zulm_store(transposed, config), class = "zuk_error_checkpoint")
   expect_identical(error$tensor, "stacked_xf.0.attn.qkv_proj.weight")
   expect_s3_class(error, "zuk_error_internal")
+
+  absent <- weights[names(weights) != "tokenizer.hidden_layer.bias"]
+  error <- expect_error(timesfm_zulm_store(absent, config), class = "zuk_error_checkpoint")
+  expect_identical(error$tensor, "tokenizer.hidden_layer.bias")
+
+  extra <- c(weights, list(unexpected = 1))
+  error <- expect_error(timesfm_zulm_store(extra, config), class = "zuk_error_checkpoint")
+  expect_identical(error$tensor, "unexpected")
+
+  expect_error(timesfm_zulm_store(unname(weights), config), class = "zuk_error_checkpoint")
 })
 
 test_that("a safetensors file loads to a complete named R torch state dict", {
@@ -74,9 +68,8 @@ test_that("missing and corrupt safetensors files are actionable checkpoint error
   expect_match(conditionMessage(error), "header")
 })
 
-test_that("the real pinned checkpoint can load locally when explicitly enabled", {
+test_that("the real pinned checkpoint loads through zulm when explicitly enabled", {
   skip_unless_checkpoint("timesfm")
-  skip_if_no_torch()
   record <- zuk_catalogue_get("google/timesfm-2.5-200m-pytorch")
   paths <- vapply(record$manifest, function(file) {
     hfhub::hub_download(
@@ -89,7 +82,15 @@ test_that("the real pinned checkpoint can load locally when explicitly enabled",
   names(paths) <- record$manifest
   config <- jsonlite_read(paths[["config.json"]])
   config$architecture <- normalize_architecture(config)
+  # The torch loader is not reached: TimesFM runs on zulm.
+  local_mocked_bindings(
+    zuk_read_safetensors_metadata = function(...) stop("the torch loader was called")
+  )
   state <- zuk_load_state_dict(paths[["model.safetensors"]], record, config)
+  spec <- timesfm_expected_state_spec(config)
   expect_length(state, 232L)
-  expect_setequal(names(state), names(timesfm_expected_state_spec(config)))
+  expect_setequal(names(state), names(spec))
+  expect_false(any(vapply(state, inherits, logical(1), what = "torch_tensor")))
+  expect_identical(as.integer(dim(state[["stacked_xf.0.attn.qkv_proj.weight"]])),
+                   c(1280L, 3840L))
 })

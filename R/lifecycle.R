@@ -197,11 +197,6 @@ zuk_load_state_dict <- function(path, record, config) {
     return(zuk_load_zulm_arrays(path, record))
   }
   metadata <- zuk_read_safetensors_metadata(path, record)
-  if (identical(record$architecture, "timesfm")) {
-    validate_timesfm_state_metadata(
-      metadata, config, record$model_id, record$revision
-    )
-  }
   connection <- NULL
   on.exit({
     if (!is.null(connection) && isOpen(connection)) close(connection)

@@ -12,8 +12,10 @@ knitr::opts_chunk$set(collapse = TRUE, comment = "#>", eval = FALSE)
 ```
 
 TimesFM 2.5 is the first architecture `zutsfm` runs natively: the checkpoint is
-loaded into R `torch`, and no Python runs at inference time. This vignette walks
-the whole public surface on one panel, from discovery to forecast.
+loaded into [zulm](https://github.com/pedrobtz/zulm), the portfolio's tensor
+runtime, and neither Python nor LibTorch runs at inference time. This
+vignette walks the whole public surface on one panel, from discovery to
+forecast.
 
 Chunks are not evaluated when the vignette is built — that would download a
 925 MB checkpoint during `R CMD check` — but every output below was produced by

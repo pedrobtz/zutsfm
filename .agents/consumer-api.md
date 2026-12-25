@@ -121,8 +121,7 @@ zuk_unload(model_id = NULL, revision = NULL, device = NULL)
 - `zuk_pretrained()` resolves the revision and device, then reuses or creates
   a model handle. Models run on zulm, which is CPU-only until it has a GPU
   backend, so `device` resolves to `"cpu"`; an explicit accelerator falls
-  back to it with a warning. TimesFM runs on R `torch`, with its devices,
-  until the roadmap's Stage 10 moves it.
+  back to it with a warning.
   `reuse = FALSE` bypasses resident reuse without deleting downloaded files.
 - `zuk_cache_status()` returns checkpoint identity, resolved device, disk
   availability, resident state, estimated bytes, and last-use metadata.

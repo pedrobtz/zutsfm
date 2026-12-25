@@ -10,13 +10,14 @@ Modified TimesFM derivative
 ----------------------------
 
 The following files contain a translation and modification of the official
-TimesFM Python/PyTorch implementation into native R/torch:
+TimesFM Python/PyTorch implementation into native R, on the zulm tensor
+runtime (R/timesfm-feasibility.R, a feasibility spike, on R/torch):
 
   R/arch-timesfm.R
   R/timesfm-feasibility.R
   R/timesfm-inference.R
-  R/timesfm-module.R
   R/timesfm-state.R
+  R/timesfm-zulm.R
 
 Original work: TimesFM
 Copyright 2025 Google LLC
@@ -24,7 +25,7 @@ License: Apache License, Version 2.0
 Source: https://github.com/google-research/timesfm
 Pinned source revision: 3dae50b20d7a724981e8ea36cda75578f80dd2dc
 
-The files above were translated from Python/PyTorch to R/torch and modified for
+The files above were translated from Python/PyTorch to R and modified for
 R tensor conventions, checkpoint loading, engine contracts, device handling,
 batching, and package integration. They carry prominent modification notices.
 The complete Apache License, Version 2.0 is distributed in

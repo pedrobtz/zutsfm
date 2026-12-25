@@ -128,15 +128,14 @@ test_that("usable context shrinks as the horizon claims output blocks", {
 })
 
 test_that("context truncation is per series, not per batch", {
-  skip_if_no_torch()
   config <- timesfm_test_config()
 
   # A long series forecast at h = 6 keeps 16,000 observations. Batching it
   # beside a h = 1024 request must not shorten it: a forecast may not depend on
   # which other series happen to share its batch.
   long <- as.numeric(seq_len(16000L))
-  alone <- timesfm_prepare_batch(list(long), 6L, config, "cpu")
-  together <- timesfm_prepare_batch(list(long, 1:10), c(6L, 1024L), config, "cpu")
+  alone <- timesfm_prepare_batch(list(long), 6L, config)
+  together <- timesfm_prepare_batch(list(long, 1:10), c(6L, 1024L), config)
 
   observed_alone <- as.numeric(alone$inputs[1, ][!as.logical(alone$masks[1, ])])
   observed_together <- as.numeric(
@@ -146,7 +145,7 @@ test_that("context truncation is per series, not per batch", {
   expect_equal(observed_together, observed_alone)
 
   # The horizon that does bind is the series' own.
-  clipped <- timesfm_prepare_batch(list(long), 1024L, config, "cpu")
+  clipped <- timesfm_prepare_batch(list(long), 1024L, config)
   expect_identical(
     sum(!as.logical(clipped$masks[1, ])),
     timesfm_usable_context(1024L, config)
@@ -157,7 +156,7 @@ test_that("a horizon leaving no room for context is refused", {
   config <- timesfm_test_config()
   config$context_length <- 256L
   error <- expect_error(
-    timesfm_prepare_batch(list(1:10), 256L, config, "cpu"),
+    timesfm_prepare_batch(list(1:10), 256L, config),
     class = "zuk_error_capability"
   )
   expect_identical(error$capability, "horizon")
