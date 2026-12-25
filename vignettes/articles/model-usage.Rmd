@@ -6,12 +6,12 @@ title: "Using the models"
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>", eval = FALSE)
 ```
 
-This article walks the three supported checkpoints end to end: what they are,
+This article walks the three supported architectures end to end: what they are,
 how to forecast with them, how capabilities decide what you may ask, and what
 Chronos-2 can do that the others cannot.
 
 Chunks are not evaluated when the site is built, because doing so would
-download about 1.4 GB of weights and needs the `torch` runtime. Every output
+download about 1.5 GB of weights and needs the `torch` runtime. Every output
 below was produced by running the code exactly as written.
 
 ## What is available
@@ -27,16 +27,20 @@ zuk_models()[, c("model_id", "architecture", "max_context", "n_params",
 #>                          model_id architecture max_context  n_params
 #> 1 google/timesfm-2.5-200m-pytorch      timesfm       16256 231289280
 #> 2                amazon/chronos-2     chronos2        8192 119477664
-#> 3             Datadog/Toto-2.0-4m        toto2        4096   4144456
+#> 3       autogluon/chronos-2-small     chronos2        8192  27934624
+#> 4             Datadog/Toto-2.0-4m        toto2        4096   4144456
 #>   size_bytes cached
 #> 1  925181104   TRUE
 #> 2  477930472   TRUE
-#> 3   16582848   TRUE
+#> 3  111749048   TRUE
+#> 4   16582848   TRUE
 ```
 
-The three are complementary rather than ranked. TimesFM has by far the longest
-context. Toto is 56x smaller than TimesFM and the natural default for CPU work.
-Chronos-2 is the only one that accepts covariates:
+The three architectures are complementary rather than ranked. TimesFM has by
+far the longest context. Toto is 56x smaller than TimesFM and the natural
+default for CPU work. Chronos-2 is the only one that accepts covariates, and it
+comes in two sizes: `autogluon/chronos-2-small` is the same model at a quarter
+of the parameters, with every input mode of the full one.
 
 ```{r}
 zuk_models()[, c("architecture", "multivariate", "past_covariates",
@@ -44,7 +48,8 @@ zuk_models()[, c("architecture", "multivariate", "past_covariates",
 #>   architecture multivariate past_covariates future_covariates
 #> 1      timesfm        FALSE           FALSE             FALSE
 #> 2     chronos2         TRUE            TRUE              TRUE
-#> 3        toto2        FALSE           FALSE             FALSE
+#> 3     chronos2         TRUE            TRUE              TRUE
+#> 4        toto2        FALSE           FALSE             FALSE
 ```
 
 Those flags describe executable behaviour, not intent. A `TRUE` means there is
@@ -105,7 +110,8 @@ zuk_capabilities(zuk_pretrained("amazon/chronos-2"))
 #>   license:           Apache-2.0
 ```
 
-Chronos-2 emits 21 trained quantile levels; TimesFM and Toto emit nine. Asking
+Chronos-2 emits 21 trained quantile levels and Chronos-2 Small 13; TimesFM
+and Toto emit nine. Asking
 for a level a checkpoint was not trained on is refused, with the supported set
 in the message:
 

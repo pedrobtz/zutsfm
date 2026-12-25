@@ -1,9 +1,21 @@
-# Pinned environment for generate-toto-reference.py.
-# The toto2 package itself is installed from the pinned source checkout.
-numpy==2.3.5
+# Pinned environment for generate-toto-reference.py, on Python 3.13
+# (numpy 2.5 needs 3.12 or later). The toto2 package itself is imported from
+# the pinned source checkout, so its own dependencies are pinned here.
+#
+# Corrected on 2026-12-25 to the environment the committed fixtures record.
+# The earlier file pinned numpy 2.3.5, while every fixture records 2.5.2; it
+# named dd-unit-scaling 0.3.5, which does not exist (0.3.5 is unit-scaling,
+# and dd-unit-scaling is 0.1.0); and it left out pandas and gluonts, which
+# toto2 imports. torch is unchanged. Under this file the six fixtures
+# regenerate JSON-identically.
+numpy==2.5.2
 torch==2.14.0
 einops==0.8.1
 jaxtyping==0.3.3
 huggingface_hub==0.36.0
 safetensors==0.7.0
-dd-unit-scaling==0.3.5
+unit-scaling==0.3.5
+dd-unit-scaling==0.1.0
+pandas==2.3.3
+gluonts[torch]==0.17.0
+lightning==2.6.5

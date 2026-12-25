@@ -3,3 +3,11 @@
 * Initial version.
 * Renamed from zukzeit to zutsfm before any CRAN release. Function,
   class and option names keep their `zuk` prefix.
+* `autogluon/chronos-2-small` (28M parameters, 112 MB) is a supported
+  catalogue row, pinned to revision `ddec0131`. It runs on the native Chronos-2
+  port, which now accepts both pinned Chronos-2 configurations and refuses
+  any other, including hybrids of the two.
+* Chronos-2 parity now covers every input mode for both checkpoints:
+  multivariate targets, past-only covariates, the full 8192-point context, and
+  context truncation join the existing univariate, known-future covariate and
+  independent-batch fixtures (#11).

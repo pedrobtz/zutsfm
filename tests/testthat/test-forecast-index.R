@@ -3,23 +3,6 @@
 # type, which breaks the join back to the caller's data and the interval a
 # tsibble reports.
 
-panel_with_index <- function(idx) {
-  data.frame(
-    store = "a",
-    when  = idx,
-    sales = as.numeric(seq_along(idx)) + sin(seq_along(idx))
-  )
-}
-
-forecast_index <- function(idx, h = 3L) {
-  fc <- forecast(
-    zuk_pretrained("stub"), panel_with_index(idx), h = h,
-    index = "when", key = "store", target = "sales"
-  )
-  on.exit(zuk_unload("stub"), add = TRUE)
-  fc[["when"]]
-}
-
 test_that("a numeric or integer index keeps its type", {
   numeric_out <- forecast_index(as.numeric(1:36))
   expect_type(numeric_out, "double")

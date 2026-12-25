@@ -7,15 +7,6 @@
 # are generated, this test skips rather than fails --- it is the executable
 # contract the port must satisfy.
 
-parity_fixture_dir <- function() {
-  testthat::test_path("fixtures", "ttm")
-}
-
-read_parity_fixtures <- function(dir) {
-  files <- list.files(dir, pattern = "\\.json$", full.names = TRUE)
-  lapply(files, function(f) jsonlite::fromJSON(f, simplifyVector = TRUE))
-}
-
 test_that("native TTM matches the reference implementation on golden fixtures", {
   skip_if_not_installed("torch")
   skip_if_not_installed("jsonlite")

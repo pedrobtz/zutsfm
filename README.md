@@ -151,15 +151,19 @@ zuk_models() # safe default: supported checkpoints only
 |-------|----|--------|
 | Stub | `stub` | executable random-walk test fixture; not a foundation model |
 | TimesFM 2.5 | `google/timesfm-2.5-200m-pytorch` | supported native point and 0.1–0.9 quantile inference |
+| Toto 2.0 4M | `Datadog/Toto-2.0-4m` | supported native 0.1–0.9 quantile inference |
+| Chronos-2 | `amazon/chronos-2` | supported native inference, 21 quantile levels; multivariate targets, past-only and known-future covariates |
+| Chronos-2 Small | `autogluon/chronos-2-small` | supported, the same architecture at 28M parameters (112 MB), 13 quantile levels; the same input modes |
 | TTM (TinyTimeMixer) | `ibm-granite/granite-timeseries-ttm-r2` | registered scaffold; deferred until point-only output is supported |
-| Chronos-2 | `amazon/chronos-2` | unregistered until the required native `0.1.0` port passes conformance and parity |
 
-TimesFM is marked supported because it passes both the architecture conformance
-gate and every committed numerical-parity fixture against the pinned official
-implementation.
+A row is supported only after it passes both the architecture conformance gate
+and every committed numerical-parity fixture against the pinned official
+implementation, at its pinned checkpoint revision. The two Chronos-2 rows share
+one port and each has its own fixtures, one per input mode: univariate,
+multivariate, past-only covariate, known-future covariate, independent batch,
+and the full 8192-point context.
 
-The release roadmap adds Toto 2.0 4M and a new native Chronos-2 port before
-`0.1.0`; Granite PatchTST-FM and Sundial are the selected later capability
+Granite PatchTST-FM and Sundial are the selected later capability
 representatives. Planned models do not appear in `zuk_models()` until their
 metadata and executable support gates are complete.
 

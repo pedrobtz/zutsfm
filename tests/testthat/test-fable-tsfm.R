@@ -2,24 +2,6 @@
 # fabletools::model(TSFM(...)) must work like any other tidyverts model, and
 # must carry the checkpoint's identity through to the fitted object.
 
-skip_if_no_fable <- function() {
-  skip_if_not_installed("fabletools")
-  skip_if_not_installed("tsibble")
-}
-
-fable_panel <- function(n = 24L, keys = c("a", "b")) {
-  set.seed(20260813L)
-  rows <- lapply(keys, function(k) {
-    data.frame(
-      t = seq_len(n),
-      v = as.numeric(100 + cumsum(stats::rnorm(n))),
-      g = k,
-      stringsAsFactors = FALSE
-    )
-  })
-  tsibble::as_tsibble(do.call(rbind, rows), key = "g", index = "t")
-}
-
 test_that("TSFM composes inside fabletools::model() and forecasts a fable", {
   skip_if_no_fable()
   fits <- fabletools::model(fable_panel(), zutsfm = TSFM(v, model_id = "stub"))

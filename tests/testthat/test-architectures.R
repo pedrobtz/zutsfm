@@ -34,6 +34,46 @@ test_that("Chronos-2 is a curated checkpoint rather than a special case", {
   expect_true(zuk_registry_has("chronos2"))
 })
 
+test_that("chronos-2-small is a second pinned row of the same architecture", {
+  entry <- zuk_models()[zuk_models()$model_id == "autogluon/chronos-2-small", ]
+  expect_identical(nrow(entry), 1L)
+  expect_identical(entry$architecture, "chronos2")
+  expect_identical(entry$revision, "ddec01313e50b6bc58ebaa92ede81bc24a3d9f9a")
+  expect_identical(entry$license, "Apache-2.0")
+  expect_identical(entry$max_context, 8192L)
+  expect_true(entry$multivariate)
+  expect_true(entry$past_covariates)
+  expect_true(entry$future_covariates)
+  # A 13-level head that still holds the levels the consumer asks for.
+  levels <- entry$quantile_levels[[1]]
+  expect_length(levels, 13L)
+  expect_true(all(!is.na(zuk_match_quantile_levels(c(0.1, 0.5, 0.9), levels))))
+})
+
+test_that("Chronos-2 configuration accepts exactly the pinned variants", {
+  expect_invisible(validate_chronos2_config(chronos2_pinned_config("base")))
+  expect_invisible(validate_chronos2_config(chronos2_pinned_config("small")))
+  # The catalogue rows and the validator agree on each trained grid.
+  expect_equal(chronos2_variants()$base$quantiles,
+               zuk_catalogue_get("amazon/chronos-2")$quantile_levels)
+  expect_equal(chronos2_variants()$small$quantiles,
+               zuk_catalogue_get("autogluon/chronos-2-small")$quantile_levels)
+
+  # Hybrids load as tensors of plausible shapes and compute nonsense, so each
+  # is refused: the small widths with the base head, the base widths with the
+  # small depth, and the small head on the base model.
+  hybrids <- list(
+    within(chronos2_pinned_config("small"), quantiles <- chronos2_variants()$base$quantiles),
+    within(chronos2_pinned_config("base"), num_layers <- 6L),
+    within(chronos2_pinned_config("base"), quantiles <- chronos2_variants()$small$quantiles),
+    within(chronos2_pinned_config("small"), num_heads <- 12L),
+    within(chronos2_pinned_config("small"), is_gated_act <- TRUE)
+  )
+  for (config in hybrids) {
+    expect_error(validate_chronos2_config(config), class = "zuk_error_checkpoint")
+  }
+})
+
 test_that("TTM scaffold advertises capabilities but defers the forward pass", {
   model <- ttm_constructor(list(context_length = 1536L))
   expect_identical(model$architecture, "ttm")
