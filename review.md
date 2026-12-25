@@ -51,7 +51,7 @@ this stage. Three things stand out as better than typical:
 
 The Stage 3 port itself is careful work. Meta-device construction so the module
 adopts safetensors storage without a second CPU copy
-([R/timesfm-module.R:3-5](R/timesfm-module.R#L3-L5),
+([R/timesfm-module.R:3-5](https://github.com/pedrobtz/zutsfm/blob/a3b35a556800c4e3cbc2514af405bf726af20c42/R/timesfm-module.R#L3-L5),
 [R/arch-timesfm.R:122-124](R/arch-timesfm.R#L122-L124)) is the right call for a
 925 MB checkpoint, and the identity weight map means a checkpoint-vs-module
 mismatch is a diagnosable error rather than a silent misload.
@@ -171,9 +171,9 @@ series' own horizon would remove it.
 ### 4. Wasted key concatenation in attention — LOW
 
 `all_key` is computed from the pre-RoPE keys
-([R/timesfm-module.R:122-129](R/timesfm-module.R#L122-L129)) and then
+([R/timesfm-module.R:122-129](https://github.com/pedrobtz/zutsfm/blob/a3b35a556800c4e3cbc2514af405bf726af20c42/R/timesfm-module.R#L122-L129)) and then
 unconditionally recomputed from the post-RoPE keys
-([R/timesfm-module.R:136-140](R/timesfm-module.R#L136-L140)). The first
+([R/timesfm-module.R:136-140](https://github.com/pedrobtz/zutsfm/blob/a3b35a556800c4e3cbc2514af405bf726af20c42/R/timesfm-module.R#L136-L140)). The first
 computation is dead. In the cached decode branch it is a full KV-cache
 concatenation — allocated, copied, and discarded once per layer per decode step
 (20 layers × up to 7 steps). The correct value is the second one; deleting the
@@ -182,7 +182,7 @@ first is a pure win and makes the RoPE-then-cache ordering legible.
 ### 5. Channel indices are hardcoded behind a config-driven façade — LOW
 
 `outputs <- length(config$quantiles) + 1L` is computed
-([R/timesfm-module.R:201](R/timesfm-module.R#L201),
+([R/timesfm-module.R:201](https://github.com/pedrobtz/zutsfm/blob/a3b35a556800c4e3cbc2514af405bf726af20c42/R/timesfm-module.R#L201),
 [R/timesfm-inference.R:79](R/timesfm-inference.R#L79)) but never used to *index*
 anything. The actual indexing is literal: `2:10` in `timesfm_flip_channels()`
 ([R/timesfm-inference.R:126](R/timesfm-inference.R#L126)), and `c(2:5, 7:10)`,
@@ -278,7 +278,7 @@ Minor sibling: `jsonlite` is a hard `Import` yet is reached through
 
 ## Documentation and process
 
-- [.agents/roadmap.md:306](.agents/roadmap.md#L306) still records Stage 3 as
+- [.agents/roadmap.md:306](https://github.com/pedrobtz/zutsfm/blob/a3b35a556800c4e3cbc2514af405bf726af20c42/.agents/roadmap.md?plain=1#L306) still records Stage 3 as
   `Not started` while lines 538-561 carry its full close-out.
 - The entire Stage 3 delta is uncommitted: `R/timesfm-module.R`,
   `R/timesfm-inference.R`, `tests/testthat/helper-timesfm.R`, five `.f32`

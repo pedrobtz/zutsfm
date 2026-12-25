@@ -19,16 +19,20 @@ catalogue of natively implemented time-series foundation models (TSFMs) behind
 one capability-aware interface. `zutsfm` provides that layer:
 
 - **One loader.** `zuk_pretrained("...")` resolves a supported model into a
-  uniform handle. TimesFM 2.5 is the first supported native architecture; the
-  weight-free `stub` remains the fast engine test fixture.
+  uniform handle. TimesFM 2.5, Toto 2.0 4M and Chronos-2 are the supported
+  native architectures; the weight-free `stub` remains the fast engine test
+  fixture.
 - **One contract.** Every architecture implements
-  `predict_fn(context, h, quantile_levels)` and nothing more. See
+  `predict_fn(context, h, quantile_levels)`, and an architecture that takes
+  grouped targets and covariates (contract 1.1, Chronos-2) also takes a
+  structured input. See
   `` ?`zuk-architecture-contract` `` and verify yours with
   `zuk_check_architecture()`.
 - **Capability metadata, checked first.** `zuk_capabilities()` reports context
-  and horizon limits, trained quantile levels, and the weight licence. Contract
-  v1 fixes multivariate, covariate, sample, and fine-tuning flags at `FALSE`
-  until those inputs and outputs have real execution channels.
+  and horizon limits, trained quantile levels, the multivariate and covariate
+  flags, and the weight licence. A flag is `TRUE` only where an executable,
+  parity-tested path exists; sample paths and fine-tuning are `FALSE` for
+  every model.
 - **An offline checkpoint catalogue.** `zuk_models()` lists only checkpoints
   that passed the support gates; `zuk_models(state = NULL)` also exposes
   experimental and scaffold records. Listing only probes the local Hub cache
@@ -65,17 +69,28 @@ onto `fabletools`, so attaching `zutsfm` alongside them never masks the verbs.
 ## Installation
 
 ```r
-# After the CRAN release:
-install.packages("zutsfm")
-
-# Development version:
 # install.packages("pak")
 pak::pak("pedrobtz/zutsfm")
 ```
 
-The pinned TimesFM checkpoint is about 925 MB. It is downloaded once through
-`hfhub`, loaded into its native port, and reused from a bounded in-session
-handle cache. Use `zuk_download()` to prefetch it explicitly.
+zutsfm is not on CRAN yet. It needs [zulm](https://github.com/pedrobtz/zulm)
+and [zurand](https://github.com/pedrobtz/zurand), which are not on CRAN
+either, so `pak` takes both from GitHub through the `Remotes` field. zulm
+vendors its tensor library and compiles it, so nothing else is needed: no
+Python, no LibTorch.
+
+Weights are downloaded on first use through `hfhub`, once, and reused from
+its cache. Use `zuk_download()` to prefetch them explicitly. The first
+download of each supported checkpoint is:
+
+| Checkpoint | Parameters | First download |
+|---|---|---|
+| `Datadog/Toto-2.0-4m` | 4.1M | 17 MB |
+| `autogluon/chronos-2-small` | 28M | 112 MB |
+| `amazon/chronos-2` | 119M | 478 MB |
+| `google/timesfm-2.5-200m-pytorch` | 231M | 925 MB |
+
+Each is one `model.safetensors` file plus a small `config.json`.
 
 ## Quick start
 
@@ -104,11 +119,37 @@ fits <- fabletools::model(history_ts, zutsfm = TSFM(value, model_id = "stub"))
 fabletools::forecast(fits, h = 6)
 ```
 
-Swap `"stub"` for `"google/timesfm-2.5-200m-pytorch"` and the same code runs the
-real checkpoint.
+Swap `"stub"` for any supported model id and the same code runs the real
+checkpoint.
+
+### A real checkpoint: Chronos-2 Small on past values only
+
+The smallest Chronos-2, from the history of one series alone, with three
+quantiles. This is the call [Strom](https://github.com/pedrobtz/Strom) makes,
+and a committed test replays it against the pinned reference
+(`test-parity-chronos2.R`):
+
+```r
+model <- zuk_pretrained("autogluon/chronos-2-small") # 112 MB, once
+
+hourly <- data.frame(
+  time = seq(as.POSIXct("2026-01-01", tz = "UTC"), by = "hour",
+             length.out = 24 * 28),
+  load = 50 + 10 * sin(2 * pi * (1:(24 * 28)) / 24) + rnorm(24 * 28)
+)
+
+fc <- forecast(model, hourly, h = 72, index = "time", target = "load",
+               quantile_levels = c(0.1, 0.5, 0.9))
+head(as.data.frame(fc))
+```
+
+Every level asked for must be one the checkpoint was trained on: 0.1, 0.5
+and 0.9 are among the small model's 13. Covariates and grouped targets are
+optional, and leaving them out, as here, forecasts from past values only.
 
 Vignettes: `vignette("timesfm-zero-shot")` walks the whole public surface on a
-real checkpoint; `vignette("electricity-demand")` scores it against seasonal
+real checkpoint; `vignette("model-usage")` compares the three models and
+shows Chronos-2's covariates and groups; `vignette("electricity-demand")` scores it against seasonal
 naive, ETS, and ARIMA on held-out data; `vignette("zero-shot-workflow")` and
 `vignette("rolling-origin-tuning")` cover the engine and tuning with the stub.
 
@@ -190,9 +231,17 @@ its batch.
 
 ### Checkpoint provenance, cache, size, and licence
 
-The TimesFM feasibility work is pinned to official source commit
-`3dae50b20d7a724981e8ea36cda75578f80dd2dc` and checkpoint revision
-`1d952420fba87f3c6dee4f240de0f1a0fbc790e3`. The catalogue never resolves a
+Every supported row is pinned to one checkpoint revision, and its parity
+fixtures to one commit of the official implementation:
+
+| Model | Official source, pinned commit | Checkpoint revision |
+|---|---|---|
+| TimesFM 2.5 | [google-research/timesfm](https://github.com/google-research/timesfm) `3dae50b2` | `1d952420` |
+| Toto 2.0 4M | [DataDog/toto](https://github.com/DataDog/toto) `46bd92ad` | `8306a980` |
+| Chronos-2 | [amazon-science/chronos-forecasting](https://github.com/amazon-science/chronos-forecasting) `8589d198` | `29ec3766` |
+| Chronos-2 Small | the same | `ddec0131` |
+
+`zuk_models()$revision` gives the full SHAs. The catalogue never resolves a
 moving `main` branch for curated support metadata.
 
 `cached` means every file in the checkpoint's static manifest is already in
@@ -202,15 +251,22 @@ the cache managed by `hfhub`. Probes always set `local_files_only = TRUE`.
 incomplete manifest is `FALSE`, while `NA` means the catalogue entry has no
 manifest definition yet.
 
-`size_bytes` is a static first-download estimate exposed before loading. The
-pinned TimesFM `model.safetensors` is 925,181,104 bytes (about 925 MB, or 882
-MiB), excluding small metadata files and live tensor/runtime overhead. The
-catalogue's `license` column is the upstream **weight** licence—Apache-2.0 for
-the current curated records. The original `zutsfm` code is MIT licensed; the
-native TimesFM files identified in `inst/COPYRIGHTS` are modified derivative
-works under Apache-2.0 and retain Google LLC's copyright notice. The complete
-Apache licence is installed with the package. `zutsfm` reports upstream weight
-terms and never accepts gated-repository terms on a user's behalf.
+`size_bytes` is a static first-download estimate exposed before loading: the
+size of the checkpoint's `model.safetensors`, for example 925,181,104 bytes
+(about 925 MB, or 882 MiB) for TimesFM, excluding the small `config.json`
+and live tensor/runtime overhead. The catalogue's `license` column is the
+upstream **weight** licence: Apache-2.0 for every curated record.
+
+The original `zutsfm` code is MIT licensed. The native TimesFM, Toto 2.0 and
+Chronos-2 ports are translations of the official Python implementations
+above, so they are modified derivative works under Apache-2.0. Each port's
+files carry a modification notice and retain the upstream copyright: Google
+LLC for TimesFM, Datadog, Inc. for Toto and Amazon.com, Inc. or its
+affiliates for Chronos-2. `inst/COPYRIGHTS` lists the translated files and
+the pinned revisions, and reproduces the upstream NOTICE files, and the
+complete Apache licence is installed with the package. `zutsfm` reports
+upstream weight terms and never accepts gated-repository terms on a user's
+behalf.
 
 ### Download and constructed-handle lifecycle
 
@@ -234,14 +290,37 @@ cached handle or deleting downloaded files.
 
 ## Known limitations
 
-- **Contract v1 is univariate and quantile-only.** No covariates, multivariate
-  targets, sample paths, or fine-tuning. These are declared `FALSE` and rejected
-  before inference rather than silently ignored.
+- **Quantiles only.** Every model returns trained quantile levels, and a
+  level a checkpoint was not trained on is refused. There are no sample paths
+  and no fine-tuning. Only Chronos-2 takes multivariate targets and
+  covariates; TimesFM and Toto are univariate (contract 1.0). Unsupported
+  requests are declared `FALSE` and rejected before inference rather than
+  silently ignored.
+- **Only the pinned checkpoints.** Each supported row is one checkpoint at
+  one revision. Another revision, a fine-tuned copy, or another size of the
+  same family is refused before download, and each port checks the
+  configuration and every tensor's name and shape against its pinned
+  checkpoint. The
+  Chronos-2 port accepts exactly the two pinned configurations,
+  `amazon/chronos-2` and `autogluon/chronos-2-small`.
 - **CPU only.** TimesFM, Toto and Chronos-2 run on zulm, which computes on
   the CPU, so `device` is `NULL`, `"auto"` or `"cpu"`, and every handle is on
   the CPU. Any other `device` fails with a classed `zuk_error_device` before
   a checkpoint is loaded. zulm computes on one thread unless
   `zulm::zl_threads()` sets more.
+- **Slower than LibTorch for most calls.** zulm's f32 matrix product is
+  about ten times slower than LibTorch's through Accelerate on the machine
+  measured, an Apple M1. There, against the R `torch` ports that zulm
+  replaced, both on one thread: Strom's call (Chronos-2 Small, 8192 values,
+  `h = 72`) takes 0.82 s against 0.19 s, or 0.46 s elapsed on four threads;
+  TimesFM takes 1.1 times as long on 1024 values with `h = 24` and 2 times
+  on 16,256 values with `h = 128`, while a 1024-step decode from 2048 values
+  takes half as long, because zulm keeps the key-value cache in place.
+  Loading a checkpoint takes 2.6 to 2.8 times as long. The gap is likely
+  smaller on x86, where it was not measured.
+- **The first download is large.** See the table under
+  [Installation](#installation): 17 MB for Toto up to 925 MB for TimesFM,
+  once per checkpoint.
 - **`TSFM()` is not batched.** fabletools evaluates one key at a time. Use
   `forecast(model, panel, h) |> fabletools::as_fable()` for throughput.
 - **`.mean` differs by route.** fabletools derives it from the distribution, so

@@ -27,8 +27,8 @@ The runtime moved from R `torch` to zulm before `0.1.0` (zulm's design,
 D33; see [zulm is the runtime](#zulm-is-the-runtime-before-010)). Toto has run
 on zulm since Stage 8, Chronos-2 since Stage 9 and TimesFM since Stage 10.
 Stage 11 removed `torch`, so zulm is the only runtime. Stage 12 ran the full
-CI set and found no failure. Stage 7, release hardening, is next, and the
-Stage 13 review closes the path to `0.1.0`.
+CI set and found no failure. Stage 7 hardened the release and set
+`Version: 0.1.0`, and the Stage 13 review closes the path to `0.1.0`.
 
 | Architecture | Current state | `0.1.0` role |
 |---|---|---|
@@ -50,19 +50,12 @@ The repository already contains useful foundations:
 - stub-based tests of the core execution path, plus opt-in real-checkpoint
   smoke tests covering all four user journeys.
 
-The important remaining `0.1.0` gaps are documentation, not code. The review
-of 2026-09-23 found the maintained documents disagreeing with the catalogue:
-
-- the README still names TimesFM as the only supported architecture and
-  describes Chronos-2 as unregistered, while `zuk_models()` returns all three;
-- the `Description` field still names TimesFM alone;
-- `cran-comments.md` records a TimesFM-only check from 2026-09-04 and says the
-  package is not yet the release candidate;
-- TTM has no weight map, module, or forward pass and remains outside `0.1.0`.
-
-Stage 7 closes these, after Stages 8 to 11. The catalogue landscape was also
-re-read on 2026-09-23; see [Landscape review](#landscape-review-2026-09-23) for what
-changed upstream and what it means for the releases after `0.1.0`.
+The documentation gaps the review of 2026-09-23 found, a README, a
+`Description`, an `inst/COPYRIGHTS` and a `cran-comments.md` that named
+TimesFM alone, were closed in Stage 7. TTM has no weight map, module, or
+forward pass and remains outside `0.1.0`. The catalogue landscape was also
+re-read on 2026-09-23; see [Landscape review](#landscape-review-2026-09-23)
+for what changed upstream and what it means for the releases after `0.1.0`.
 
 ---
 
@@ -177,8 +170,8 @@ question 5); they are not a blocker for `0.1.0`.
 - `modeltime`, recipe, `autoplot()`, or `as_tibble()` adapters;
 - a fully declarative shared preprocessing framework; common code is extracted
   only where the three release ports demonstrate genuine duplication;
-- CRAN acceptance. The release must be CRAN-ready in quality, but a GitHub tag
-  may precede submission.
+- CRAN acceptance. The release must be CRAN-ready in quality, but it reaches
+  users through r-universe, built from `main`, before any CRAN submission.
 
 ---
 
@@ -227,12 +220,27 @@ same.
 - **What it costs.** zulm is CPU-only until it has a GPU backend, so
   `device` resolves to the CPU; that is the only device the parity fixtures
   certified anyway. zulm and zurand reach this package through `Remotes:`
-  until both are on CRAN, and dropping it is Stage 7's.
+  until both are on CRAN; see [Remotes stay for
+  `0.1.0`](#remotes-stay-for-010).
 - **Order.** By size and difficulty: Toto 2.0 4M (16 MB, one pass) in
   Stage 8, Chronos-2 (478 MB, one pass) in Stage 9, TimesFM 2.5 (925 MB,
   autoregressive decode over state tensors) in Stage 10, then Stage 11
   removes `torch`. Since Stage 10 every port is on zulm, and Stage 11
   deleted `R/runtime.R` with `torch`.
+
+### Remotes stay for `0.1.0`
+
+Decided in Stage 7, on 2026-12-25: `DESCRIPTION` keeps
+`Remotes: pedrobtz/zulm, pedrobtz/zurand` for `0.1.0`.
+
+- **Why.** `0.1.0` goes to r-universe from `main`, and r-universe builds
+  zulm and zurand beside it, so the field costs nothing there and lets
+  `pak::pak("pedrobtz/zutsfm")` resolve both siblings from GitHub. CRAN is
+  deferred, not dropped, and neither sibling is on CRAN yet, so dropping the
+  field now would only break the GitHub install.
+- **When it goes.** At CRAN submission, after zulm and zurand are accepted.
+  CRAN refuses a package with `Remotes:`, so `pkg-submit` removes it then;
+  `cran-comments.md` says so.
 
 ### Brulee is not a `0.1.0` backend
 
@@ -245,10 +253,8 @@ reference behaviour. It is not the implementation foundation for this package:
 - using it would expand the release surface without validating the native
   loader or architecture path.
 
-Chronos-2 therefore enters the supported catalogue only through a native
-port that passes the same conformance and parity gates as TimesFM.
-Until that stage closes, the existing early rejection remains in force and the
-README must describe Chronos-2 as planned rather than available.
+Chronos-2 therefore entered the supported catalogue only through a native
+port that passes the same conformance and parity gates as TimesFM, in Stage 6.
 
 ### Contract v2 extends rather than replaces contract v1
 
@@ -1291,9 +1297,12 @@ Deliverables:
   inference, interrupt cleanup, and the stub-backed `TSFM()` workflow;
 - report first-download size and cache behaviour for all three checkpoints;
 - record known limitations and supported checkpoint variants;
-- drop `Remotes:` once zulm and zurand are on CRAN;
-- set `Version: 0.1.0`, create release notes, and tag the release only after all
-  acceptance criteria are green.
+- keep `Remotes:` for `0.1.0`, which r-universe builds from `main`; it goes
+  at CRAN submission, once zulm and zurand are on CRAN (see [Remotes stay for
+  `0.1.0`](#remotes-stay-for-010));
+- set `Version: 0.1.0` and write the release notes. No stage tags or
+  submits: r-actions' `cran-release.yml` caller tags `v0.1.0` at CRAN
+  submission, after Stage 13.
 
 Exit gate:
 
@@ -1356,8 +1365,68 @@ Remaining on 2026-09-23, after Stages 5 and 6 closed:
   `.agents/`: it fails `R-CMD-check`, so either the pinned generator
   environment stays frozen and the update is declined, or the fixtures are
   regenerated and re-verified under the new pin;
-- rerun the full checkpoint tier on `main`, record the green result here, tag
-  `v0.1.0`, and submit.
+- rerun the full checkpoint tier on `main` and record the green result here.
+  No tag and no submission: those belong to CRAN submission, after Stage 13.
+
+The 2026-09-23 list above is closed by the 2026-12-25 close-out below, apart
+from the dependabot item, which #40 settled before this stage: each
+generator environment is frozen, as its requirements file now says, the
+Dependabot alerts on those pins were dismissed by the maintainer, and the
+bump (#38) was closed.
+
+Close-out on 2026-12-25, from `main` at `e24f968`, R 4.6.2 on macOS
+(Apple M1), zulm 0.1.0 at `19ab59e`:
+
+- `Version: 0.1.0`, a `# zutsfm 0.1.0` NEWS heading (which clears the "No
+  news entries found" NOTE), `Language: en-GB` as in zulm and zurand, with
+  `inst/WORDLIST`, and `VignetteBuilder: knitr, rmarkdown`;
+- the README, the `Description` (all three architectures, each cited),
+  `Authors@R` (Datadog, Inc. and Amazon.com, Inc. beside Google LLC) and
+  `inst/COPYRIGHTS` name the Toto and Chronos-2 ports' derivative-work basis:
+  the translated files, the pinned upstream revisions, Apache-2.0, and the
+  two upstream NOTICE files, which `inst/COPYRIGHTS` now reproduces (the
+  2026-09 draft said neither upstream had one; both do);
+- the README records the known limitations: CPU only, the speed against
+  `torch` from Stages 9 and 10, the pinned checkpoint variants, and each
+  first-download size; it shows Strom's call (Chronos-2 Small, past-only
+  input, quantiles 0.1, 0.5 and 0.9);
+- the usage article is a vignette, `vignette("model-usage")`, rerun on zulm,
+  with the 2026-09 corrections to its promotion-effect claim and its
+  examples;
+- carried from the unmerged `review-fixes-and-cran-prep` branch: the
+  `inst/COPYRIGHTS`, `Authors@R`, `Description` and README work above, the
+  vignette, deleting the unreachable `normalize_architecture()` with a
+  catalogue test in its place, one public-loader test per catalogue row (so
+  the `toto2` tier reaches `zuk_pretrained()`), the lenient
+  `ZUK_RUN_CHECKPOINT_TEST` parser, and no test counts in the fixtures
+  README. Dropped as superseded by Stages 8 to 11: the MPS scaler warning
+  and its test (no `torch`), `.github/scripts/checkpoint-tier.R` and its
+  `R-CMD-check.yaml` changes (the parity jobs moved to `models.yaml`), the
+  `cran-comments.md` text (rewritten from the current tree), and
+  `.review-fable.md`, a review of the torch ports;
+- Imports and Suggests match the code: every Import is called from `R/`,
+  every Suggest from a guarded adapter, a test or a vignette, and zurand is
+  reached only through zulm;
+- `devtools::check()`: 0 errors, 0 warnings, 0 notes.
+  `devtools::test(shuffle = TRUE)`: 726 passed, 34 skipped (checkpoint tiers
+  and TTM); with `ZUK_RUN_CHECKPOINT_TEST=true`, 1096 passed, 1 skipped
+  (TTM). `urlchecker::url_check()`: clean;
+- `R CMD check --as-cran` on the built tarball: 1 WARNING, the incoming
+  feasibility check's "New submission", `Remotes` and "Strong dependencies
+  not in the CRAN or BioC software repositories: zulm", and 1 NOTE, the
+  local HTML Tidy being too old. Both are expected until zulm and zurand
+  are on CRAN; with `_R_CHECK_DEPENDS_ONLY_=true` and the incoming check
+  off, the NOTE alone;
+- the tarball installed into an empty library, with zulm and zurand as
+  r-universe binaries, and from there the README's quick start, Strom's
+  call and journeys 1 to 4 ran for all four checkpoints, plus Chronos-2's
+  known-future, past-only and grouped inputs for both sizes. A first
+  download of Toto into an empty Hub cache took 4.8 s for 16,583,440 bytes;
+- the default suite passed with every proxy and `HF_ENDPOINT` pointed at a
+  closed port, an empty `HOME` and an empty Hub cache, and left both empty:
+  catalogue filtering, structured errors, cache lifecycle, deterministic
+  inference, interrupt cleanup and the stub-backed `TSFM()` workflow
+  included.
 
 ### Stage 13 — Review
 

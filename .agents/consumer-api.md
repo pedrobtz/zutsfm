@@ -34,11 +34,11 @@ model before loading it, choose a response to failure without parsing messages,
 control expensive downloads and model construction, and compose the engine
 with native R forecasting workflows.
 
-The final `0.1.0` supported catalogue must contain the pinned TimesFM 2.5,
-Toto 2.0 4M, and Chronos-2 checkpoints. Stage 6 will amend this contract with
-the exact backward-compatible structured-input API for Chronos-2 multivariate
-targets and covariates before that model is implemented. Until then, the
-contract-v1 univariate surface below remains the only executable inference API.
+The `0.1.0` supported catalogue contains the pinned TimesFM 2.5, Toto 2.0 4M,
+and Chronos-2 checkpoints, Chronos-2 in two sizes. Stage 6 added the
+backward-compatible structured-input API for Chronos-2 multivariate targets
+and covariates, frozen in [`contract-v2.md`](./contract-v2.md); the
+contract-v1 univariate surface below is unchanged by it.
 
 ## R1 — Offline checkpoint catalogue
 
@@ -150,8 +150,8 @@ Inference has three behavioural guarantees:
 3. **Interruptible:** batch execution checks for interrupts between batches,
    runs cleanup on exit, and never returns a partial `zuk_forecast`.
 
-Modules run in evaluation mode with gradients disabled. An interrupt is not
-wrapped as a checkpoint or contract error.
+Each network runs as a zulm inference graph, with no gradients. An interrupt
+is not wrapped as a checkpoint or contract error.
 
 ## R5 — `TSFM()` for fabletools composition
 
