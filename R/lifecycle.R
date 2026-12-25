@@ -77,7 +77,10 @@ validate_downloaded_manifest <- function(record, paths) {
   }
   weight <- paths[["model.safetensors"]]
   if (!is.null(weight) && is.finite(record$size_bytes)) {
-    actual <- unname(file.info(weight)$size)
+    # hfhub makes the snapshot file a symlink into blobs/ where it can, and
+    # on Windows file.info() sizes the link rather than its target (#41).
+    # normalizePath() resolves the link on every OS.
+    actual <- unname(file.info(normalizePath(weight, mustWork = FALSE))$size)
     if (!identical(as.numeric(actual), as.numeric(record$size_bytes))) {
       zuk_abort_checkpoint(
         "Checkpoint file {.file model.safetensors} has an unexpected size.",
@@ -190,6 +193,9 @@ zuk_read_safetensors_metadata <- function(path, record = NULL) {
 }
 
 zuk_load_state_dict <- function(path, record, config) {
+  if (identical(zuk_arch_runtime(record$architecture), "zulm")) {
+    return(zuk_load_zulm_arrays(path, record))
+  }
   metadata <- zuk_read_safetensors_metadata(path, record)
   if (identical(record$architecture, "timesfm")) {
     validate_timesfm_state_metadata(
@@ -228,6 +234,52 @@ zuk_load_state_dict <- function(path, record, config) {
       revision = record$revision,
       tensor = "model.safetensors",
       expected = names(metadata),
+      actual = names(state)
+    )
+  }
+  state
+}
+
+# A zulm port's weights: R arrays in zulm's layout, read by zulm itself, so
+# loading them needs neither the safetensors package's torch framework nor
+# LibTorch. zulm validates the header; the port checks the names.
+zuk_load_zulm_arrays <- function(path, record) {
+  if (length(path) != 1L || !is.character(path) || is.na(path) ||
+      !file.exists(path)) {
+    zuk_abort_checkpoint(
+      "Safetensors checkpoint file {.file {path}} does not exist.",
+      model_id = record$model_id %||% NA_character_,
+      revision = record$revision %||% NA_character_,
+      tensor = "model.safetensors",
+      expected = "an existing safetensors file",
+      actual = path
+    )
+  }
+  zuk_require_namespace("zulm", reason = "It reads this model's checkpoint.")
+  state <- tryCatch(
+    zulm::zl_safetensors_read(path),
+    error = function(e) {
+      zuk_abort_checkpoint(
+        c(
+          "Could not load the checkpoint tensors.",
+          "x" = conditionMessage(e)
+        ),
+        model_id = record$model_id %||% NA_character_,
+        revision = record$revision %||% NA_character_,
+        tensor = "model.safetensors",
+        expected = "a valid safetensors file",
+        actual = conditionMessage(e)
+      )
+    }
+  )
+  if (!is.list(state) || !length(state) || is.null(names(state)) ||
+      anyNA(names(state)) || anyDuplicated(names(state))) {
+    zuk_abort_checkpoint(
+      "The checkpoint did not decode to a complete set of named tensors.",
+      model_id = record$model_id %||% NA_character_,
+      revision = record$revision %||% NA_character_,
+      tensor = "model.safetensors",
+      expected = "named arrays",
       actual = names(state)
     )
   }

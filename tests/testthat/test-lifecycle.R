@@ -188,3 +188,22 @@ test_that("every supported checkpoint loads through the public loader", {
     zuk_unload()
   }
 })
+
+test_that("a manifest file that hfhub linked into its blobs is sized at the blob", {
+  # hfhub's snapshot files are symlinks wherever the cache supports them,
+  # and on Windows file.info() sizes the link, 0, not its target (#41).
+  dir <- withr::local_tempdir()
+  blob <- file.path(dir, "blob")
+  writeBin(as.raw(seq_len(64) %% 256), blob)
+  link <- file.path(dir, "model.safetensors")
+  skip_if_not(isTRUE(suppressWarnings(file.symlink(blob, link))),
+              "This file system cannot make symlinks.")
+  paths <- c(config.json = blob, model.safetensors = link)
+  record <- list(model_id = "fixture/model", revision = "abc", size_bytes = 64)
+
+  expect_identical(validate_downloaded_manifest(record, paths), paths)
+  record$size_bytes <- 65
+  error <- capture_zuk_error(validate_downloaded_manifest(record, paths))
+  expect_s3_class(error, "zuk_error_checkpoint")
+  expect_identical(as.numeric(error$actual), 64)
+})

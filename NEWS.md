@@ -1,6 +1,14 @@
 # zutsfm (development version)
 
 * Initial version.
+* Toto 2.0 4M runs on zulm, the portfolio's native tensor runtime: its
+  weights are read and its network runs without LibTorch. zulm is CPU-only,
+  so a Toto handle is always on the CPU, and an explicit accelerator
+  request falls back to it with a warning. TimesFM and Chronos-2 still run
+  on `torch` until they move.
+* `zuk_download()`, and with it `zuk_pretrained()`, no longer refuses every
+  checkpoint on Windows as the wrong size. hfhub caches files as symlinks,
+  and the size check measured the link rather than the file (#41).
 * Renamed from zukzeit to zutsfm before any CRAN release. Function,
   class and option names keep their `zuk` prefix.
 * `autogluon/chronos-2-small` (28M parameters, 112 MB) is a supported

@@ -10,7 +10,8 @@ The target is simple: given a supported pretrained checkpoint and a numeric
 context, `zutsfm` produces predictive quantiles.
 
 R already has every layer a foundation-model forecasting stack needs — Hub
-access (`hfhub`), checkpoint format (`safetensors`), tensor runtime (`torch`),
+access (`hfhub`), checkpoint format (`safetensors`), a native tensor runtime
+([`zulm`](https://github.com/pedrobtz/zulm)),
 temporal structures (`tsibble`), forecast distributions (`distributional`),
 backtesting (`rsample`), reconciliation and metrics (`fabletools`), and conformal
 calibration (`conformalForecast`). What it lacks is the **model layer**: a
@@ -73,7 +74,7 @@ pak::pak("pedrobtz/zutsfm")
 ```
 
 The pinned TimesFM checkpoint is about 925 MB. It is downloaded once through
-`hfhub`, loaded into native R `torch`, and reused from a bounded in-session
+`hfhub`, loaded into its native port, and reused from a bounded in-session
 handle cache. Use `zuk_download()` to prefetch it explicitly.
 
 ## Quick start
@@ -236,9 +237,12 @@ cached handle or deleting downloaded files.
 - **Contract v1 is univariate and quantile-only.** No covariates, multivariate
   targets, sample paths, or fine-tuning. These are declared `FALSE` and rejected
   before inference rather than silently ignored.
-- **CPU is the certified baseline.** CUDA and MPS resolve and run, but are not
-  numerically certified; the parity fixtures are CPU references. A handle is
-  bound to the device it was loaded on and refuses inference on another.
+- **CPU is the certified baseline.** Toto runs on zulm, which is CPU-only
+  until it has a GPU backend, so its handle is always on the CPU and needs no
+  LibTorch. TimesFM and Chronos-2 still run on R `torch` until they move to
+  zulm; on them CUDA and MPS resolve and run, but are not numerically
+  certified, since the parity fixtures are CPU references. A handle is bound
+  to the device it was loaded on and refuses inference on another.
 - **`TSFM()` is not batched.** fabletools evaluates one key at a time. Use
   `forecast(model, panel, h) |> fabletools::as_fable()` for throughput.
 - **`.mean` differs by route.** fabletools derives it from the distribution, so

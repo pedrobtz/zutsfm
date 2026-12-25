@@ -6,15 +6,16 @@ contract. [`roadmap.md`](./roadmap.md) owns release order and gates;
 [`consumer-api.md`](./consumer-api.md) specifies the surface downstream
 packages rely on.
 
-*Last reviewed: 2026-08-23.*
+*Last reviewed: 2026-12-25.*
 
 ---
 
 ## Mission
 
 Given a supported checkpoint and numeric history, `zutsfm` downloads immutable
-weights, constructs a native R `torch` module, and returns trustworthy point
-and quantile forecasts through a stable, framework-neutral interface.
+weights, builds a native model on [zulm](https://github.com/pedrobtz/zulm),
+the portfolio's tensor runtime, and returns trustworthy point and quantile
+forecasts through a stable, framework-neutral interface.
 
 The package fills the model-runtime gap in R. Existing packages already provide
 temporal data structures, resampling, metrics, reconciliation, and deployment;
@@ -30,8 +31,10 @@ parity against a pinned upstream implementation.
 
 1. **Engine first.** Loading, validation, batching, device placement, and
    inference do not depend on tidymodels, tidyverts, or another model wrapper.
-2. **Native execution.** Supported architectures execute in R `torch` without
-   Python or Brulee at runtime. Brulee remains useful prior art, not a backend.
+2. **Native execution.** Supported architectures execute on zulm without
+   Python, Brulee, or LibTorch at runtime (zulm's design, D33). Brulee
+   remains useful prior art, not a backend. Until the roadmap's Stage 11,
+   TimesFM and Chronos-2 still run on R `torch`; Toto runs on zulm.
 3. **Truthful metadata.** Capability and catalogue entries describe executable
    behaviour at immutable checkpoint revisions.
 4. **Quantiles first.** Contract v1 returns an `h` by `q` quantile matrix.
@@ -86,7 +89,12 @@ predict_batch_fn(contexts, horizons, quantile_levels, device)
 A `zuk_model` records checkpoint identity, resolved revision and device,
 capabilities, preprocessing configuration, and callable single/batch inference
 functions. Validation rejects unsupported requests before download or tensor
-work where possible. Modules run in evaluation mode with gradients disabled.
+work where possible. Each network is a zulm inference graph, built once per
+input shape and run without gradients.
+
+`device` is CPU-only until zulm has a GPU backend: a port on zulm resolves
+every request to the CPU, and an explicit accelerator falls back with a
+warning, as an unavailable one always has.
 
 Stage 6 adds a contract-v2 structured input for grouped targets and aligned
 past/future covariates. Its exact R shape must be frozen in this plan,
@@ -119,7 +127,7 @@ cross-validation, ensembles, or reconciliation use `TSFM()`.
 ```text
 checkpoint catalogue + classed conditions
                     |
-Hub manifest -> safetensors -> architecture registry -> resident-handle LRU
+Hub manifest -> zulm reader -> architecture registry -> resident-handle LRU
                     |
 validation -> preprocessing -> batching/device -> native forward pass
                     |
@@ -131,13 +139,15 @@ validation -> preprocessing -> batching/device -> native forward pass
 - The **catalogue** stores checkpoint-level static metadata and required-file
   manifests. Architecture registration remains separate because several
   checkpoints may share one constructor and weight map.
-- The **loader** resolves immutable revisions, downloads manifest files, maps
-  tensors into a registered module, and attaches provenance.
+- The **loader** resolves immutable revisions, downloads manifest files, reads
+  the tensors with zulm, hands them to the registered constructor, and
+  attaches provenance.
 - The **execution layer** validates the request, normalizes panel data, batches
-  by compatible shapes, resolves device/dtype, and restores stable row order.
+  by compatible shapes, resolves the device (the CPU on zulm), and restores
+  stable row order.
 - Each **architecture port** owns configuration interpretation,
-  architecture-specific preprocessing, module construction, weight mapping,
-  and forward-output conversion.
+  architecture-specific preprocessing on R doubles, the zulm graph, weight
+  mapping, and forward-output conversion.
 - **Adapters** translate public ecosystem objects without changing engine
   semantics or becoming hard runtime dependencies.
 
