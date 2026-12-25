@@ -41,7 +41,8 @@ checkpoints run on zulm, CPU only, and each passes conformance and pinned
 parity. R `torch`, LibTorch and `safetensors` are not dependencies, and a GPU
 `device` request fails with `zuk_error_device`. The TTM scaffold is
 registered, but its forward pass aborts and it is outside 0.1.0. Stages 0 to 6
-and 8 to 11 are complete. Stage 7 (#12), release hardening, remains.
+and 8 to 12 are complete. Stage 7 (#12), release hardening, is in progress,
+and Stage 13 (#46), a review of the whole package, follows it.
 
 ## Versions and dependents
 
@@ -58,8 +59,8 @@ Beyond the shared commands:
 ZUK_RUN_CHECKPOINT_TEST=toto2 Rscript -e 'testthat::test_local(".")'  # 16 MB
 ZUK_RUN_CHECKPOINT_TEST=true  Rscript -e 'testthat::test_local(".")'  # ~1.5 GB
 
-# Release-oriented check of the built tarball.
-R CMD build --no-build-vignettes .
+# Release-oriented check of the built tarball. The vignettes build offline.
+R CMD build .
 R CMD check --as-cran zutsfm_*.tar.gz
 ```
 
@@ -80,7 +81,7 @@ runs them (see below).
   `zuk_check_architecture()` harness, and the pre-flight checks.
 - `R/batching.R` holds validation, truncation, batching and device
   resolution (CPU only). `R/forecast.R` builds the `zuk_forecast` object.
-- Each architecture is `R/arch-<name>.R` (config and capabilities) plus
+- Each native architecture is `R/arch-<name>.R` (config and capabilities) plus
   `<name>-zulm.R` (the graph) and `<name>-state.R` (state layout and helpers).
   TimesFM's preprocessing and forecast transforms are in
   `R/timesfm-inference.R`.
@@ -100,9 +101,9 @@ runs them (see below).
   of them installed.
 - **Normal tests use no network and no Python.** Downloads run only under
   `ZUK_RUN_CHECKPOINT_TEST`, and fixtures are replayed from disk.
-- **The catalogue names the architecture.** Sniffing `config.json` is only a
-  fallback: deriving it from the file once made two of the three supported
-  checkpoints unloadable.
+- **The catalogue names the architecture, not `config.json`.** Toto's config
+  names none and Chronos-2's names `t5`: deriving it from the file once made
+  two of the three supported checkpoints unloadable.
 
 ## Testing
 
@@ -120,8 +121,9 @@ runs them (see below).
   - `helper-timesfm.R` and `helper-toto.R`: synthetic-weight models for
     structural invariants with no download. Chronos-2 has none yet (#31):
     `helper-chronos2.R` serves its checkpoint tests.
-- **Tiers:** the fixtures README counts 744 tests by default, 788 with
-  `toto2`, and 1080 with `true`.
+- **Tiers:** `ZUK_RUN_CHECKPOINT_TEST` takes a comma-separated list of
+  architectures, or `true`; the fixtures README gives each tier's download.
+  The default suite runs in under ten seconds.
 
 ## Continuous integration
 
@@ -142,5 +144,6 @@ runs them (see below).
   - `parity`: every checkpoint on macOS, Windows and Linux (release and
     oldrel-1), full profile only (weekly, dispatch or `full-ci`). It asserts
     that `torch` is neither installed nor loaded.
+- The stages left, 7 and 13, are both marked `full`.
 - `.github/dependabot.yml` ignores pip in `/.agents`, because the fixture
   generators' environment is frozen on purpose.
