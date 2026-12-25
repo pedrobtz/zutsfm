@@ -1,0 +1,23 @@
+# Coverage of the suite as R CMD check runs it: without the LibTorch runtime,
+# so the native model ports' tests skip here and run in models.yaml instead.
+on:
+  pull_request:
+  # Weekly on main rather than on every push to it, and on demand; the
+  # badge follows (README, "Pushes to main").
+  # zutsfm's slot in the portfolio's weekend window (ci.md): Sunday 15:xx UTC.
+  schedule:
+    - cron: "47 15 * * 0"
+  workflow_dispatch:
+
+name: coverage
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  coverage:
+    # Pinned to a commit, as it holds a write token (ci.md).
+    uses: pedrobtz/r-actions/.github/workflows/coverage.yml@45cfa07adfc8f1a981df10c8c7006e14fa931cf1 # v1.56.0
+    permissions:
+      contents: write
