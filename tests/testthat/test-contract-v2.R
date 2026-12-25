@@ -1,34 +1,6 @@
 # Grouped inputs, contract 1.1. The engine half: what an architecture receives,
 # what it must declare first, and that contract-1.0 architectures are untouched.
 
-grouped_caps <- function(...) {
-  new_zuk_capabilities("grouped", max_context = 512L, ...)
-}
-
-grouped_model <- function(caps = grouped_caps(multivariate = TRUE,
-                                              past_covariates = TRUE,
-                                              future_covariates = TRUE),
-                          record = NULL) {
-  new_zuk_model(
-    architecture = "grouped", config = list(), capabilities = caps,
-    predict_fn = function(context, h, quantile_levels) {
-      matrix(context[length(context)], h, length(quantile_levels))
-    },
-    predict_batch_fn = function(contexts, horizons, quantile_levels, device, groups) {
-      if (!is.null(record)) record(groups)
-      lapply(which(groups$target), function(i) {
-        matrix(contexts[[i]][length(contexts[[i]])], horizons[[i]],
-               length(quantile_levels))
-      })
-    },
-    contract_version = "1.1.0"
-  )
-}
-
-three_series <- function() list(a = as.numeric(1:20), b = as.numeric(101:120),
-                                c = as.numeric(201:220))
-levels3 <- c(0.1, 0.5, 0.9)
-
 test_that("a grouped request returns one matrix per target row", {
   seen <- NULL
   model <- grouped_model(record = function(g) seen <<- g)

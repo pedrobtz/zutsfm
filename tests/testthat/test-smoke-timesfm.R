@@ -6,30 +6,6 @@
 # default "auto" resolves to CUDA or MPS on an accelerator host, and this gate is
 # about the documented portable baseline.
 
-skip_unless_timesfm_checkpoint <- function() {
-  skip_unless_checkpoint("timesfm")
-  skip_if_no_torch()
-  record <- zuk_catalogue_get("google/timesfm-2.5-200m-pytorch")
-  skip_if_not(identical(record$state, "supported"), "TimesFM is not supported.")
-  invisible(record)
-}
-
-smoke_panel <- function(n = 96L, keys = c("store_a", "store_b")) {
-  set.seed(20260813L)
-  rows <- lapply(keys, function(k) {
-    data.frame(
-      date = as.Date("2024-01-01") + seq_len(n) - 1L,
-      sales = as.numeric(
-        100 + seq_len(n) * 0.3 + 8 * sin(seq_len(n) * 2 * pi / 7) +
-          stats::rnorm(n, sd = 1.5)
-      ),
-      store = k,
-      stringsAsFactors = FALSE
-    )
-  })
-  do.call(rbind, rows)
-}
-
 test_that("journey 1: plain-R panel forecasting from a data frame", {
   record <- skip_unless_timesfm_checkpoint()
   model <- zuk_pretrained(record$model_id, revision = record$revision,

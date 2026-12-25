@@ -1,20 +1,3 @@
-capture_zuk_error <- function(expr) {
-  tryCatch(force(expr), zuk_error = identity)
-}
-
-expect_one_policy_parent <- function(error) {
-  policies <- c(
-    "zuk_error_recoverable",
-    "zuk_error_external",
-    "zuk_error_internal"
-  )
-  expect_identical(
-    sum(vapply(policies, function(policy) inherits(error, policy), logical(1))),
-    1L
-  )
-  expect_s3_class(error, "zuk_error")
-}
-
 test_that("every recoverable error family has its leaf, parent, and fields", {
   capability <- capture_zuk_error(zuk_models("invalid"))
   context <- capture_zuk_error(

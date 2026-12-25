@@ -1,11 +1,3 @@
-timesfm_reference_files <- function() {
-  list.files(
-    testthat::test_path("fixtures", "timesfm"),
-    pattern = "\\.json$",
-    full.names = TRUE
-  )
-}
-
 test_that("TimesFM golden fixtures cover the Stage 2 reference cases", {
   fixtures <- lapply(
     timesfm_reference_files(),
