@@ -250,7 +250,7 @@
 <tr>
 <td>TimesFM 2.5</td>
 <td><code>google/timesfm-2.5-200m-pytorch</code></td>
-<td>R <code>torch</code> (LibTorch) until it moves to zulm</td>
+<td>zulm, CPU</td>
 <td>supported native point and 0.1–0.9 quantile inference</td>
 </tr>
 <tr>
@@ -333,7 +333,7 @@
 <li>
 <strong>Contract v1 is univariate and quantile-only.</strong> No covariates, multivariate targets, sample paths, or fine-tuning. These are declared <code>FALSE</code> and rejected before inference rather than silently ignored.</li>
 <li>
-<strong>CPU is the certified baseline.</strong> Toto and Chronos-2 run on zulm, which is CPU-only until it has a GPU backend, so their handles are always on the CPU and need no LibTorch. zulm computes on one thread unless <code><a href="https://pedrobtz.github.io/zulm/reference/zl_threads.html" class="external-link">zulm::zl_threads()</a></code> sets more. TimesFM still runs on R <code>torch</code> until it moves to zulm; on it CUDA and MPS resolve and run, but are not numerically certified, since the parity fixtures are CPU references. A handle is bound to the device it was loaded on and refuses inference on another.</li>
+<strong>CPU only.</strong> TimesFM, Toto and Chronos-2 run on zulm, which is CPU-only until it has a GPU backend, so their handles are always on the CPU and need no LibTorch. An explicit accelerator request falls back to the CPU with a warning, and a handle refuses inference on another device. zulm computes on one thread unless <code><a href="https://pedrobtz.github.io/zulm/reference/zl_threads.html" class="external-link">zulm::zl_threads()</a></code> sets more.</li>
 <li>
 <strong><code><a href="reference/TSFM.html">TSFM()</a></code> is not batched.</strong> fabletools evaluates one key at a time. Use <code>forecast(model, panel, h) |&gt; fabletools::as_fable()</code> for throughput.</li>
 <li>
