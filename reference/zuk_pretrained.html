@@ -97,8 +97,9 @@ Stage 0 model.</p></dd>
 
 
 <dt id="arg-device">device<a class="anchor" aria-label="anchor" href="#arg-device"></a></dt>
-<dd><p>Device requested for model construction; resolved through
-<code><a href="zuk_resolve_device.html">zuk_resolve_device()</a></code>.</p></dd>
+<dd><p><code>NULL</code>, <code>"auto"</code> or <code>"cpu"</code>; resolved through
+<code><a href="zuk_resolve_device.html">zuk_resolve_device()</a></code>. Models run on zulm, which is CPU-only, so a GPU
+request fails with a classed <code>zuk_error_device</code>.</p></dd>
 
 
 <dt id="arg-reuse">reuse<a class="anchor" aria-label="anchor" href="#arg-reuse"></a></dt>
@@ -119,9 +120,9 @@ cache key and made available through <code>config$load_options</code>.</p></dd>
     <h2>Details</h2>
     <p>The built-in <code>"stub"</code> model is fully wired: passing
 <code>"stub"</code> (or any id beginning with <code>"stub"</code>) synthesises a config in memory
-and skips download and torch. For a supported real checkpoint the function
+and skips download. For a supported real checkpoint the function
 resolves its immutable catalogue revision, downloads the required manifest,
-validates and loads the safetensors state dict, dispatches to the registered
+reads the safetensors weights with zulm, dispatches to the registered
 constructor, and optionally retains the constructed handle in a bounded
 R-session LRU. Scaffold and experimental checkpoints fail before download;
 use <code><a href="zuk_download.html">zuk_download()</a></code> only when explicitly prefetching their files.</p>

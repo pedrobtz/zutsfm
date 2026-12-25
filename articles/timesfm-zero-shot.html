@@ -100,8 +100,8 @@
     
 <p>TimesFM 2.5 is the first architecture <code>zutsfm</code> runs
 natively: the checkpoint is loaded into <a href="https://github.com/pedrobtz/zulm" class="external-link">zulm</a>, the portfolio’s tensor
-runtime, and neither Python nor LibTorch runs at inference time. This
-vignette walks the whole public surface on one panel, from discovery to
+runtime, on the CPU, and no Python runs at inference time. This vignette
+walks the whole public surface on one panel, from discovery to
 forecast.</p>
 <p>Chunks are not evaluated when the vignette is built — that would
 download a 925 MB checkpoint during <code>R CMD check</code> — but every

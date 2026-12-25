@@ -122,7 +122,8 @@ and <code>length(quantile_levels)</code> columns of predictive quantiles.</p></d
 
 
 <dt id="arg-params">params<a class="anchor" aria-label="anchor" href="#arg-params"></a></dt>
-<dd><p>Optional opaque parameter/state object (e.g. a torch module);
+<dd><p>Optional opaque parameter/state object (e.g. a zulm
+parameter store);
 <code>NULL</code> for the weight-free stub.</p></dd>
 
 
@@ -131,7 +132,7 @@ and <code>length(quantile_levels)</code> columns of predictive quantiles.</p></d
 inference: <code>function(contexts, horizons, quantile_levels, device)</code> where
 <code>contexts</code>/<code>horizons</code> are lists aligned by series, returning a list of
 per-series quantile matrices. When <code>NULL</code>, <code><a href="zuk_run_batches.html">zuk_run_batches()</a></code> falls back
-to looping <code>predict_fn</code>. Native torch architectures supply this; the stub
+to looping <code>predict_fn</code>. Native architectures supply this; the stub
 does not.</p></dd>
 
 

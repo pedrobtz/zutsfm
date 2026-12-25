@@ -72,9 +72,15 @@
     <div class="section level2">
 <h2 class="page-header" data-toc-text="development version" id="zutsfm-development-version">zutsfm (development version)<a class="anchor" aria-label="anchor" href="#zutsfm-development-version"></a></h2>
 <ul><li>Initial version.</li>
-<li>Toto 2.0 4M runs on zulm, the portfolio’s native tensor runtime: its weights are read and its network runs without LibTorch. zulm is CPU-only, so a Toto handle is always on the CPU, and an explicit accelerator request falls back to it with a warning.</li>
-<li>Chronos-2 runs on zulm too, for both <code>amazon/chronos-2</code> and <code>autogluon/chronos-2-small</code>: every input mode, multivariate targets and past and known-future covariates included, matches the pinned reference without LibTorch, and its handle is always on the CPU. zulm computes on one thread unless told otherwise; <code><a href="https://pedrobtz.github.io/zulm/reference/zl_threads.html" class="external-link">zulm::zl_threads()</a></code> sets more.</li>
-<li>TimesFM 2.5 runs on zulm as well, so no model needs LibTorch at inference. Its decode past the first 128 values attends through a key-value cache held in zulm state tensors. Every parity fixture matches the pinned reference, and two new ones decode 300 and 1024 steps. Its handle is always on the CPU.</li>
+<li>
+<code>torch</code> and <code>safetensors</code> are no longer dependencies: every model runs on zulm, which reads the checkpoints itself, so nothing installs or loads LibTorch.</li>
+<li>
+<code>zuk_set_device()</code> is removed. <code>options(zuk.device = )</code> still sets the default that <code><a href="../reference/zuk_resolve_device.html">zuk_resolve_device()</a></code> reads.</li>
+<li>
+<code>device</code> accepts <code>NULL</code>, <code>"auto"</code> and <code>"cpu"</code>, and resolves to the CPU. Any other value, <code>"cuda"</code> and <code>"mps"</code> included, is a classed <code>zuk_error_device</code> before a checkpoint is downloaded or loaded, where an accelerator used to fall back to the CPU with a warning.</li>
+<li>Toto 2.0 4M runs on zulm, the portfolio’s native tensor runtime, which reads its weights and runs its network. zulm is CPU-only, so a Toto handle is always on the CPU.</li>
+<li>Chronos-2 runs on zulm too, for both <code>amazon/chronos-2</code> and <code>autogluon/chronos-2-small</code>: every input mode, multivariate targets and past and known-future covariates included, matches the pinned reference, and its handle is always on the CPU. zulm computes on one thread unless told otherwise; <code><a href="https://pedrobtz.github.io/zulm/reference/zl_threads.html" class="external-link">zulm::zl_threads()</a></code> sets more.</li>
+<li>TimesFM 2.5 runs on zulm as well. Its decode past the first 128 values attends through a key-value cache held in zulm state tensors. Every parity fixture matches the pinned reference, and two new ones decode 300 and 1024 steps. Its handle is always on the CPU.</li>
 <li>A TimesFM handle refuses a horizon past 1024, the length of its quantile head, with a classed capability error, as the pre-flight check already did. Called directly, it used to fail with an out-of-bounds subscript.</li>
 <li>
 <code><a href="../reference/zuk_download.html">zuk_download()</a></code>, and with it <code><a href="../reference/zuk_pretrained.html">zuk_pretrained()</a></code>, no longer refuses every checkpoint on Windows as the wrong size. hfhub caches files as symlinks, and the size check measured the link rather than the file (<a href="https://github.com/pedrobtz/zutsfm/issues/41" class="external-link">#41</a>).</li>
