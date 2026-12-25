@@ -18,4 +18,4 @@ unit-scaling==0.3.5
 dd-unit-scaling==0.1.0
 pandas==2.3.3
 gluonts[torch]==0.17.0
-lightning==2.6.5
+lightning==2.6.6
