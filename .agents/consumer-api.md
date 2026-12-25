@@ -9,7 +9,13 @@ The same contract supports benchmark runners, unattended jobs, and model
 selection systems. It is therefore ordinary programmatic API, not an
 agent-specific layer.
 
-*Last reviewed: 2026-08-23.*
+*Last reviewed: 2026-12-25.*
+
+The consumer `0.1.0` ships for is
+[pedrobtz/Strom](https://github.com/pedrobtz/Strom): Chronos-2 on the CPU,
+past-only input, quantiles 0.1, 0.5 and 0.9, from
+`autogluon/chronos-2-small`, called through `zuk_pretrained()`
+and `forecast()`.
 
 ---
 
@@ -111,10 +117,13 @@ zuk_unload(model_id = NULL, revision = NULL, device = NULL)
 
 - `zuk_download()` resolves a catalogue entry, reports its expected size,
   fetches its manifest, and returns the local paths invisibly. It does not
-  construct a `torch` module.
+  construct a model.
 - `zuk_pretrained()` resolves the revision and device, then reuses or creates
-  a model handle. `reuse = FALSE` bypasses resident reuse without deleting
-  downloaded files.
+  a model handle. Models run on zulm, which is CPU-only until it has a GPU
+  backend, so `device` resolves to `"cpu"`; an explicit accelerator falls
+  back to it with a warning. TimesFM and Chronos-2 run on R `torch`, with
+  its devices, until the roadmap's Stages 9 and 10 move them.
+  `reuse = FALSE` bypasses resident reuse without deleting downloaded files.
 - `zuk_cache_status()` returns checkpoint identity, resolved device, disk
   availability, resident state, estimated bytes, and last-use metadata.
 - `zuk_unload()` evicts matching resident handles only. `hfhub` continues to
