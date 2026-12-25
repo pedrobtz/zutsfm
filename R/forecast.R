@@ -189,7 +189,7 @@ panel_tasks <- function(spec, keys, group, call = rlang::caller_env()) {
 # is inferred rather than declared, which is one fewer argument than naming both
 # sets and cannot disagree with itself.
 panel_covariates <- function(spec, keys, covariates, future, horizons,
-                             call = rlang::caller_env()) {
+                             future_index, call = rlang::caller_env()) {
   if (is.null(covariates)) return(NULL)
   covariates <- as.character(covariates)
   reserved <- c(spec$index, spec$key, spec$target)
@@ -203,6 +203,9 @@ panel_covariates <- function(spec, keys, covariates, future, horizons,
       capability = "input_columns", requested = unknown,
       supported = setdiff(names(spec$data), reserved), call = call
     )
+  }
+  for (column in covariates) {
+    check_covariate_values(spec$data[[column]], column, "new_data", call)
   }
   observed <- lapply(covariates, function(column) {
     split(spec$data[[column]], spec$data[[spec$key]], drop = TRUE)
@@ -230,34 +233,87 @@ panel_covariates <- function(spec, keys, covariates, future, horizons,
         supported = covariates, call = call
       )
     }
+    for (column in known) {
+      check_covariate_values(future[[column]], column, "future", call)
+    }
     if (spec$key %in% names(future)) {
       future[[spec$key]] <- as.character(future[[spec$key]])
     } else {
       future[[spec$key]] <- as.character(keys[[1]])
     }
   }
+  # `future` documents only the key and the covariates, so a frame without the
+  # index column is read in row order. One that carries it is matched on it:
+  # row order used to decide which step a value belonged to, and an index
+  # nowhere near the forecast's was accepted unchanged.
+  indexed <- !is.null(future) && spec$index %in% names(future)
 
   lapply(keys, function(key) {
-    rows <- if (is.null(future)) NULL else future[future[[spec$key]] == key, , drop = FALSE]
-    lapply(covariates, function(column) {
-      ahead <- NULL
-      if (column %in% known) {
-        ahead <- as.numeric(rows[[column]])
-        if (length(ahead) != horizons[[key]]) {
+    rows <- NULL
+    if (length(known)) {
+      rows <- future[future[[spec$key]] == key, , drop = FALSE]
+      if (nrow(rows) != horizons[[key]]) {
+        zuk_abort_capability(
+          c(
+            "Future values must cover the whole horizon.",
+            "x" = "{.arg future} has {nrow(rows)} row{?s} for series {.val {key}}; {horizons[[key]]} needed."
+          ),
+          capability = "future_covariates", requested = nrow(rows),
+          supported = horizons[[key]], call = call
+        )
+      }
+      if (indexed) {
+        rows <- rows[order(rows[[spec$index]]), , drop = FALSE]
+        expected <- future_index[[key]]
+        matches <- tryCatch(
+          isTRUE(all(rows[[spec$index]] == expected)),
+          error = function(e) FALSE
+        )
+        if (!matches) {
           zuk_abort_capability(
             c(
-              "Future values must cover the whole horizon.",
-              "x" = "{.val {column}} has {length(ahead)} row{?s} for series {.val {key}}; {horizons[[key]]} needed."
+              "The index of {.arg future} must be the forecast's future index.",
+              "x" = "Series {.val {key}} has {.val {format(rows[[spec$index]])}}.",
+              "i" = "The forecast is indexed {.val {format(expected)}}."
             ),
-            capability = "future_covariates", requested = length(ahead),
-            supported = horizons[[key]], call = call
+            capability = "future_index", requested = rows[[spec$index]],
+            supported = expected, call = call
           )
         }
       }
+    }
+    lapply(covariates, function(column) {
+      ahead <- if (column %in% known) as.numeric(rows[[column]]) else NULL
       list(values = as.numeric(observed[[column]][[key]]), future = ahead)
     })
   }) -> per_key
   stats::setNames(per_key, keys)
+}
+
+# A covariate reaches the model as numbers, every one observed. A factor used
+# to arrive as its level codes, and a missing value either shifted the
+# covariate against its target or ended in an internal error.
+check_covariate_values <- function(values, column, where, call) {
+  if (!is.numeric(values)) {
+    zuk_abort_capability(
+      "Covariate {.val {column}} in {.arg {where}} must be numeric, not {.cls {class(values)}}.",
+      capability = "covariate_type", requested = class(values),
+      supported = "numeric", call = call
+    )
+  }
+  bad <- sum(!is.finite(values))
+  if (bad) {
+    zuk_abort_capability(
+      c(
+        "Covariate {.val {column}} in {.arg {where}} must be finite.",
+        "x" = "{bad} missing or infinite value{?s}.",
+        "i" = "The engine does not impute covariates; fill them first."
+      ),
+      capability = "covariate_values", requested = bad,
+      supported = "finite values only", call = call
+    )
+  }
+  invisible(values)
 }
 
 # ---- forecast object --------------------------------------------------------
@@ -444,6 +500,9 @@ generics::forecast
 #'   appears in `future` is future-known; one that does not is past-only.
 #' @param future Data frame of future covariate values, carrying the `key`
 #'   column and one column per future-known covariate, with `h` rows per series.
+#'   If it also carries the `index` column, each series' rows are ordered by it
+#'   and must be indexed exactly as the forecast is; without it, rows are read
+#'   in order. Covariates, past and future, must be finite numbers.
 #' @param group Optional column of `new_data` naming the task a series belongs
 #'   to. `NULL` gives one task per series, which is the existing behaviour and
 #'   keeps a forecast a function of its own series. Naming a column opts in to
@@ -503,7 +562,8 @@ forecast.zuk_model <- function(object, new_data, h = 1L,
   horizons <- stats::setNames(rep(h, length(keys)), keys)
 
   tasks <- if (is.null(group)) NULL else panel_tasks(spec, keys, group)
-  covariate_rows <- panel_covariates(spec, keys, covariates, future, horizons)
+  covariate_rows <- panel_covariates(spec, keys, covariates, future, horizons,
+                                     future_index)
 
   zuk_infer(
     object,

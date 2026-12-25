@@ -215,7 +215,8 @@ forecast.model_tsfm <- function(object, new_data, specials = NULL, ...) {
   }
   # fabletools has already re-evaluated the model's right-hand side against
   # `new_data`, so `specials$xreg` holds the *future* values of each regressor.
-  request <- fable_request(object, fable_covariates(specials, object$model), h)
+  ahead <- fable_covariates(specials, object$model, checked = "xreg")
+  request <- fable_request(object, ahead, h)
   qmat <- zuk_run_batches(
     object$model,
     request$contexts,
@@ -228,10 +229,19 @@ forecast.model_tsfm <- function(object, new_data, specials = NULL, ...) {
 
 # Flatten the two specials into named numeric series, refusing them at the
 # boundary when the checkpoint cannot condition on covariates at all.
-fable_covariates <- function(specials, model) {
+# `checked` names the specials whose values are used at this stage: both at
+# training time, only `xreg` at forecast time, when a past-only regressor's
+# values (if new_data happens to carry them) are ignored.
+fable_covariates <- function(specials, model, checked = c("xreg", "past_xreg"),
+                             call = rlang::caller_env()) {
   flatten <- function(name) {
     values <- unlist(specials[[name]] %||% list(), recursive = FALSE)
     if (!length(values)) return(NULL)
+    if (name %in% checked) {
+      for (regressor in names(values)) {
+        check_covariate_values(values[[regressor]], regressor, name, call)
+      }
+    }
     stats::setNames(lapply(values, as.numeric), names(values))
   }
   known <- flatten("xreg")
