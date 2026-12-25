@@ -66,6 +66,26 @@ test_that("the positivity clamp follows the sign of the observed context", {
   expect_true(any(from_mixed < 0))
 })
 
+test_that("the positivity clamp lifts every negative value to zero", {
+  # A history around 50 forecasts above zero with or without the clamp, so the
+  # flags are driven directly, with decodes that go negative.
+  layout <- timesfm_channel_layout(timesfm_synthetic_config())
+  steps <- 4L
+  decode <- function(shift) {
+    m <- matrix(seq(-3, 2, length.out = layout$outputs), steps, layout$outputs,
+                byrow = TRUE) + shift
+    list(point = m, quantiles = m)
+  }
+  forward <- decode(-1)
+  flipped <- decode(0)
+
+  unclamped <- timesfm_forecast_flags(forward, flipped, steps, FALSE, layout)
+  clamped <- timesfm_forecast_flags(forward, flipped, steps, TRUE, layout)
+  expect_true(any(unclamped < 0))
+  expect_true(all(clamped >= 0))
+  expect_identical(clamped, pmax(unclamped, 0))
+})
+
 test_that("repeated inference is bit-identical and silent", {
   config <- timesfm_synthetic_config()
   runtime <- timesfm_synthetic_runtime(config)
