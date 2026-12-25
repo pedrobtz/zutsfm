@@ -161,3 +161,31 @@ test_that("a workflow must pass the index and id columns to the engine", {
   )
   zuk_unload("stub")
 })
+
+test_that("context_length must be one positive whole number", {
+  # Noisy for 32 days, then a straight line for the last 8.
+  train <- data.frame(store = "a", day = 1:40,
+                      y = c(rep(c(0, 50), 16), 41:48))
+  on.exit(zuk_unload("stub"), add = TRUE)
+  fit_with <- function(context_length) {
+    zuk_parsnip_fit(y ~ ., data = train, model_id = "stub", index = "day",
+                    id = "store", context_length = context_length)
+  }
+  # -5 used to keep all but the five oldest values, 2.7 became 2, and 0, NA
+  # and a length-2 value failed with base errors.
+  for (bad in list(-5, 0, 2.7, NA, NA_real_, c(8, 16), "8", Inf)) {
+    expect_error(fit_with(bad), class = "zuk_error_context_length")
+  }
+  # Above the checkpoint's limit is refused by the same class.
+  expect_error(fit_with(10000), class = "zuk_error_context_length")
+
+  fit <- fit_with(8)
+  expect_identical(fit$model$capabilities$max_context, 8L)
+  # Only the eight newest values condition the forecast: the stub's spread is
+  # the sd of the context's differences, near zero on the straight line and
+  # wide once the noisy days are in the context.
+  narrow <- predict(fit, data.frame(store = "a", day = 41L))
+  wide <- predict(fit_with(NULL), data.frame(store = "a", day = 41L))
+  expect_lt(narrow$.pred_upper - narrow$.pred, 1e-3)
+  expect_gt(wide$.pred_upper - wide$.pred, 1)
+})

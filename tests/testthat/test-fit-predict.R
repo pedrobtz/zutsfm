@@ -148,3 +148,88 @@ test_that("every requested quantile level gets its own prediction column", {
   # The columns are still ordered by level, and still non-decreasing.
   expect_true(all(diff(unlist(fine_pred[1, quantile_cols])) >= 0))
 })
+
+# --- regression: new_data rows are forecast at their own index ----------------
+
+test_that("each new_data row gets the forecast step its index names", {
+  skip_if_not_installed("distributional")
+
+  set.seed(4)
+  train <- data.frame(store = "a", t = 1:40, y = cumsum(rnorm(40)) + 100)
+  model <- zuk_pretrained("stub")
+  on.exit(zuk_unload("stub"), add = TRUE)
+  fit <- zuk_fit(y ~ ., data = train, model = model, index = "t", id = "store")
+
+  # The oracle is the batched route over the same history: the stub's spread
+  # grows with the step, so each step has its own interval.
+  fc <- forecast(model, train, h = 4, index = "t", key = "store", target = "y")
+  steps <- zuk_quantile_columns(fc)
+
+  contiguous <- predict(fit, data.frame(store = "a", t = 41:44))
+  expect_equal(contiguous, steps)
+
+  # Steps 2 and 4 used to get the step-1 and step-2 forecasts.
+  gapped <- predict(fit, data.frame(store = "a", t = c(42L, 44L)))
+  expect_equal(gapped, steps[c(2, 4), ], ignore_attr = TRUE)
+
+  # Rows keep new_data's order, not the step order.
+  reversed <- predict(fit, data.frame(store = "a", t = c(44L, 42L)))
+  expect_equal(reversed, steps[c(4, 2), ], ignore_attr = TRUE)
+})
+
+test_that("each series is stepped from its own training end", {
+  skip_if_not_installed("distributional")
+
+  train <- rbind(
+    data.frame(store = "a", t = 1:40, y = cumsum(rep(c(1, -2, 3), length.out = 40))),
+    data.frame(store = "b", t = 1:30, y = cumsum(rep(c(2, -1), length.out = 30)))
+  )
+  model <- zuk_pretrained("stub")
+  on.exit(zuk_unload("stub"), add = TRUE)
+  fit <- zuk_fit(y ~ ., data = train, model = model, index = "t", id = "store")
+
+  # t = 32 is step 2 of "b" (which ends at 30), and t = 41 is step 1 of "a".
+  preds <- predict(fit, data.frame(store = c("b", "a"), t = c(32L, 41L)))
+  a <- zuk_quantile_columns(forecast(model, train[train$store == "a", ], h = 1,
+                                     index = "t", target = "y"))
+  b <- zuk_quantile_columns(forecast(model, train[train$store == "b", ], h = 2,
+                                     index = "t", target = "y"))
+  expect_equal(preds, rbind(b[2, ], a[1, ]), ignore_attr = TRUE)
+})
+
+test_that("a monthly Date index is stepped in calendar months", {
+  skip_if_not_installed("distributional")
+
+  train <- data.frame(
+    store = "a",
+    month = seq(as.Date("2020-01-01"), by = "month", length.out = 24),
+    y = as.numeric(sin(1:24)) + 10
+  )
+  model <- zuk_pretrained("stub")
+  on.exit(zuk_unload("stub"), add = TRUE)
+  fit <- zuk_fit(y ~ ., data = train, model = model, index = "month", id = "store")
+  steps <- zuk_quantile_columns(
+    forecast(model, train, h = 3, index = "month", key = "store", target = "y")
+  )
+  preds <- predict(fit, data.frame(store = "a", month = as.Date("2022-03-01")))
+  expect_equal(preds, steps[3, ], ignore_attr = TRUE)
+})
+
+test_that("rows that are not future steps of their series are refused", {
+  skip_if_not_installed("distributional")
+
+  train <- data.frame(store = "a", t = 1:40, y = as.numeric(1:40))
+  model <- zuk_pretrained("stub")
+  on.exit(zuk_unload("stub"), add = TRUE)
+  fit <- zuk_fit(y ~ ., data = train, model = model, index = "t", id = "store")
+  ask <- function(t) predict(fit, data.frame(store = "a", t = t))
+
+  # In the training window, or at its last row.
+  expect_error(ask(10L), class = "zuk_error_capability")
+  expect_error(ask(40L), class = "zuk_error_capability")
+  # The same step twice.
+  expect_error(ask(c(41L, 41L)), class = "zuk_error_capability")
+  # Between two steps of the training spacing, or missing.
+  expect_error(ask(41.5), class = "zuk_error_capability")
+  expect_error(ask(NA_integer_), class = "zuk_error_capability")
+})

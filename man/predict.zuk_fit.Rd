@@ -10,7 +10,11 @@
 \item{object}{A \code{zuk_fit}.}
 
 \item{new_data}{Future rows to forecast: the \code{index} (and \code{id}) columns that
-were used at fit time, one row per horizon to predict.}
+were used at fit time. Each row is forecast at the step its index names,
+counted from the end of that series' training index along the training
+spacing, so rows need not be contiguous. A row at or before the end of
+training, off that spacing, or repeating a series and index value is
+refused with a \code{zuk_error_capability}.}
 
 \item{...}{Unused.}
 }
