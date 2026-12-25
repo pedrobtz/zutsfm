@@ -87,6 +87,48 @@ test_that("unsupported requests are refused before any tensor work", {
   )
 })
 
+test_that("the horizon limit is 768, either side of it", {
+  model <- toto_synthetic_model()
+  levels <- c(0.1, 0.5, 0.9)
+  context <- 100 + 0.5 * seq_len(64)
+
+  for (h in c(767L, 768L)) {
+    out <- zuk_run_batches(model, list(context), h, levels)
+    expect_identical(dim(out[[1]]), c(h, 3L))
+  }
+  error <- expect_error(
+    zuk_run_batches(model, list(context), 769L, levels),
+    class = "zuk_error_capability"
+  )
+  expect_identical(error$capability, "horizon")
+  expect_identical(error$supported, 768)
+})
+
+test_that("context truncation keeps exactly the last 4096 points, either side of it", {
+  model <- toto_synthetic_model()
+  levels <- c(0.1, 0.5, 0.9)
+  limit <- model$capabilities$max_context
+  expect_identical(limit, 4096L)
+  # Distinct early values, so keeping or dropping one oldest point moves the
+  # causal scaler, and with it the forecast.
+  series <- function(n) {
+    x <- 100 + sin(seq_len(n) / 7)
+    x[1:3] <- c(5000, -3000, 4000)
+    x
+  }
+  differs <- function(a, b) expect_false(isTRUE(all.equal(a, b)))
+
+  for (n in limit + -1:1) {
+    x <- series(n)
+    kept <- utils::tail(x, min(n, limit))
+    expected <- model$predict_fn(kept, 4L, levels)
+    # Through the engine, and straight into the handle, which truncates too.
+    expect_equal(zuk_run_batches(model, list(x), 4L, levels)[[1]], expected)
+    expect_equal(model$predict_fn(x, 4L, levels), expected)
+    differs(expected, model$predict_fn(utils::tail(kept, length(kept) - 1L), 4L, levels))
+  }
+})
+
 test_that("an incompatible checkpoint variant is rejected", {
   config <- toto_synthetic_config()
   weights <- toto_synthetic_weights(config)
