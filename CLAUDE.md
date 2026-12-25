@@ -40,9 +40,10 @@ Verified 2026-12-25 on `main`. TimesFM 2.5, Toto 2.0 4M and both Chronos-2
 checkpoints run on zulm, CPU only, and each passes conformance and pinned
 parity. R `torch`, LibTorch and `safetensors` are not dependencies, and a GPU
 `device` request fails with `zuk_error_device`. The TTM scaffold is
-registered, but its forward pass aborts and it is outside 0.1.0. Stages 0 to 6
-and 8 to 12 are complete. Stage 7 (#12), release hardening, is in progress,
-and Stage 13 (#46), a review of the whole package, follows it.
+registered, but its forward pass aborts and it is outside 0.1.0. Stages 0 to
+12 are complete, Stage 7 (#12, release hardening) last: `0.1.0` is ready for
+r-universe, and nothing is tagged. Stage 13 (#46), a review of the whole
+package, remains.
 
 ## Versions and dependents
 
@@ -144,6 +145,6 @@ runs them (see below).
   - `parity`: every checkpoint on macOS, Windows and Linux (release and
     oldrel-1), full profile only (weekly, dispatch or `full-ci`). It asserts
     that `torch` is neither installed nor loaded.
-- The stages left, 7 and 13, are both marked `full`.
+- Stage 13, the one left, is marked `full`.
 - `.github/dependabot.yml` ignores pip in `/.agents`, because the fixture
   generators' environment is frozen on purpose.
