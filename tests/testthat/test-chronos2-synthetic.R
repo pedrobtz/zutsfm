@@ -74,3 +74,42 @@ test_that("a grouped batch matches each task forecast alone", {
                                         groups = subset_groups(groups, 1L))[[1]]
   expect_gt(max(abs(first_alone - batched[[1]])), 1e-2)
 })
+
+test_that("a tensor of the wrong shape is refused before it is stored", {
+  config <- chronos2_synthetic_config()
+  weights <- chronos2_synthetic_weights(config)
+  name <- "encoder.block.0.layer.0.self_attention.q.weight"  # [16, 24]
+
+  broken <- list(
+    transposed = t(weights[[name]]),
+    short_row = weights[[name]][, -1L],
+    flat = as.numeric(weights[[name]])
+  )
+  for (case in names(broken)) {
+    w <- weights
+    w[[name]] <- broken[[case]]
+    error <- expect_error(chronos2_synthetic_model(config, w),
+                          class = "zuk_error_checkpoint", info = case)
+    expect_identical(error$tensor, name, info = case)
+    expect_identical(error$expected$shape, c(16L, 24L), info = case)
+  }
+  # A 1-d tensor given as a matrix, and values that are not numbers.
+  w <- weights
+  w[["encoder.final_layer_norm.weight"]] <- matrix(w[["encoder.final_layer_norm.weight"]], 1L)
+  expect_error(chronos2_synthetic_model(config, w), class = "zuk_error_checkpoint")
+  w <- weights
+  w[["shared.weight"]] <- array("1", dim(w[["shared.weight"]]))
+  expect_error(chronos2_synthetic_model(config, w), class = "zuk_error_checkpoint")
+})
+
+test_that("the store's expected shapes agree with an independent account", {
+  # chronos2_synthetic_shapes() is written out in the helper, not derived from
+  # R/chronos2-state.R, so a layout error in either shows here.
+  config <- chronos2_synthetic_config()
+  flat <- utils::modifyList(config[names(config) != "chronos_config"],
+                            config$chronos_config)
+  spec <- chronos2_expected_state_spec(flat)
+  shapes <- chronos2_synthetic_shapes(config)
+  expect_setequal(names(spec), names(chronos2_weight_map(flat)))
+  expect_identical(lapply(spec[names(shapes)], as.integer), shapes)
+})

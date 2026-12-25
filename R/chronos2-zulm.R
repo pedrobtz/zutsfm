@@ -43,6 +43,23 @@ chronos2_zulm_store <- function(weights, config) {
       expected = names(map), actual = names(weights)
     )
   }
+  spec <- chronos2_expected_state_spec(config)
+  for (source in names(map)) {
+    value <- weights[[source]]
+    # zulm reads a row-major [out, in] tensor as the array c(in, out)
+    actual <- as.integer(if (is.null(dim(value))) length(value) else dim(value))
+    expected <- rev(as.integer(spec[[source]]))
+    if (!is.numeric(value) || !identical(actual, expected)) {
+      zuk_abort_checkpoint(
+        "Tensor {.val {source}} is incompatible with the pinned Chronos-2 layout.",
+        model_id = config$model_id %||% NA_character_,
+        revision = config$revision %||% NA_character_,
+        tensor = source,
+        expected = list(shape = rev(expected)),
+        actual = list(shape = rev(actual))
+      )
+    }
+  }
   p <- zulm::zl_params()
   for (source in names(map)) {
     value <- weights[[source]]
