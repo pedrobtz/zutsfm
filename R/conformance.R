@@ -35,30 +35,14 @@ try_value <- function(fn) {
   )
 }
 
-# A deterministic, well-behaved context: trend + seasonality + mild noise. Fixed
-# seed so failures are reproducible and diffable across runs --- but restored on
-# exit, because this runs as a default argument of an exported function and
-# leaving `set.seed()` in place would silently reseed the caller's session.
+# A deterministic, well-behaved context: trend, seasonality and a mild
+# irregular term. It is built without the RNG, so failures are reproducible
+# and the caller's RNG state is never touched (CRAN asks package functions
+# not to set a seed).
 default_check_context <- function(n = 64L) {
-  with_fixed_seed(20260813L, {
-    seq_len(n) * 0.5 + 10 * sin(seq_len(n) * 2 * pi / 12) +
-      stats::rnorm(n, sd = 0.5) + 100
-  })
-}
-
-with_fixed_seed <- function(seed, expr) {
-  if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
-    previous <- get(".Random.seed", envir = globalenv(), inherits = FALSE)
-    on.exit(assign(".Random.seed", previous, envir = globalenv()), add = TRUE)
-  } else {
-    # No RNG state to restore: leave the session as it was found, unseeded.
-    on.exit(
-      suppressWarnings(rm(".Random.seed", envir = globalenv())),
-      add = TRUE
-    )
-  }
-  set.seed(seed)
-  expr
+  t <- seq_len(n)
+  t * 0.5 + 10 * sin(t * 2 * pi / 12) +
+    0.5 * sin(t * 2.3 + 0.7) * cos(t * 0.37) + 100
 }
 
 #' Verify an architecture against the zutsfm contract
