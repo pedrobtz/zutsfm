@@ -8,7 +8,9 @@ test_that("registration guards against silent clobbering", {
   ctor <- function(config, weights) NULL
   zuk_register_arch("test-arch", ctor)
   on.exit(rm("test-arch", envir = zutsfm:::.zuk_registry), add = TRUE)
-  expect_error(zuk_register_arch("test-arch", ctor), "already registered")
+  error <- expect_error(zuk_register_arch("test-arch", ctor),
+                        class = "zuk_error_capability")
+  expect_identical(error$capability, "architecture_registration")
   expect_silent(zuk_register_arch("test-arch", ctor, overwrite = TRUE))
 })
 
@@ -32,5 +34,7 @@ test_that("constructor registration does not extend the curated catalogue", {
 })
 
 test_that("unknown architectures error helpfully", {
-  expect_error(zuk_registry_get("no-such-arch"), "No constructor registered")
+  error <- expect_error(zuk_registry_get("no-such-arch"), class = "zuk_error_capability")
+  expect_identical(error$capability, "architecture")
+  expect_identical(error$requested, "no-such-arch")
 })
