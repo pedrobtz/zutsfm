@@ -156,3 +156,35 @@ test_that("the batched panel route and TSFM agree on the same history", {
   # different model from the batched one.
   expect_equal(as.numeric(composed$.mean), as.numeric(batched$.mean))
 })
+
+test_that("TSFM() handles a tsibble with several key variables", {
+  skip_if_no_fable()
+  # forecast() refuses this input; fabletools fits one row per key combination
+  # instead, so each series is forecast from its own history.
+  panel <- tsibble::tsibble(
+    k1 = rep(c("a", "b"), each = 20),
+    k2 = rep(rep(c("x", "y"), each = 10), 2),
+    t = rep(1:10, 4),
+    y = as.numeric(c(1:10, 101:110, 201:210, 301:310)),
+    key = c(k1, k2), index = t
+  )
+  on.exit(zuk_unload("stub"), add = TRUE)
+  fc <- fabletools::forecast(
+    fabletools::model(panel, zutsfm = TSFM(y, model_id = "stub")), h = 2
+  )
+  expect_identical(nrow(fc), 8L)
+  expect_equal(stats::median(fc$y), rep(c(10, 110, 210, 310), each = 2))
+})
+
+test_that("TSFM() refuses a tsibble with implicit gaps", {
+  skip_if_no_fable()
+  full <- tsibble::tsibble(t = 1:30, y = as.numeric(1:30), index = t)
+  gappy <- full[-(10:20), ]
+  on.exit(zuk_unload("stub"), add = TRUE)
+  # Asserted at the point of failure: fabletools turns a training error into a
+  # warning and a null model.
+  expect_error(train_tsfm(gappy, specials = NULL, model_id = "stub"),
+               class = "zuk_error_capability")
+  expect_s3_class(train_tsfm(full, specials = NULL, model_id = "stub"),
+                  "model_tsfm")
+})

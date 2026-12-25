@@ -87,6 +87,8 @@ train_tsfm <- function(.data, specials, model_id, revision = NULL,
       supported = "numeric"
     )
   }
+  # fable's own models refuse implicit gaps too.
+  check_no_gaps(.data, what = "The series", model_id = model_id)
 
   model <- zuk_pretrained(
     model_id,

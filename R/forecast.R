@@ -476,6 +476,18 @@ forecast.zuk_model <- function(object, new_data, h = 1L,
                                 index = NULL, key = NULL, target = NULL,
                                 covariates = NULL, future = NULL, group = NULL,
                                 batch_size = NULL, device = NULL, ...) {
+  # check_horizon() accepts a vector of per-row horizons, which is right for
+  # the engine but not here: this route forecasts every series to one `h`.
+  if (!is.numeric(h) || length(h) != 1L || is.na(h)) {
+    zuk_abort_capability(
+      "{.arg h} must be one positive whole number.",
+      model_id = object$model_id,
+      revision = object$revision,
+      capability = "horizon",
+      requested = h,
+      supported = "one positive whole number"
+    )
+  }
   check_horizon(
     object$capabilities,
     h,
@@ -516,7 +528,22 @@ panel_spec <- function(new_data, index = NULL, key = NULL, target = NULL) {
     zuk_require_namespace("tsibble")
     index <- index %||% as.character(tsibble::index_var(new_data))
     key_vars <- tsibble::key_vars(new_data)
+    # Taking the first key alone merged the series of every other key variable
+    # into one interleaved history and dropped those columns from the output.
+    if (length(key_vars) > 1L) {
+      zuk_abort_capability(
+        c(
+          "{.fn forecast} takes a tsibble with at most one key variable.",
+          "x" = "Found {length(key_vars)}: {.val {key_vars}}.",
+          "i" = "Combine them into one key column, or use {.fn TSFM} inside {.fn fabletools::model}, which handles several keys."
+        ),
+        capability = "input_keys",
+        requested = key_vars,
+        supported = "one key variable"
+      )
+    }
     key <- key %||% (if (length(key_vars)) key_vars[[1]] else NULL)
+    check_no_gaps(new_data, what = "{.arg new_data}")
     measured <- setdiff(names(new_data), c(index, key_vars))
     target <- target %||% if (length(measured)) measured[[1]] else NULL
     data <- as.data.frame(new_data)
@@ -569,7 +596,44 @@ panel_spec <- function(new_data, index = NULL, key = NULL, target = NULL) {
     )
   }
   data <- data[order(data[[key]], data[[index]]), , drop = FALSE]
+  # Two rows for one (key, index) would both enter the history as if they were
+  # consecutive steps.
+  duplicated_rows <- duplicated(data[c(key, index)])
+  if (any(duplicated_rows)) {
+    zuk_abort_capability(
+      c(
+        "{.arg new_data} has more than one row for some series and index value.",
+        "x" = "{sum(duplicated_rows)} duplicated row{?s}, first in series {.val {as.character(data[[key]][duplicated_rows][[1]])}}."
+      ),
+      capability = "index_duplicates",
+      requested = sum(duplicated_rows),
+      supported = "one row per series and index value"
+    )
+  }
   list(data = data, index = index, key = key, target = target)
+}
+
+# Refuse a tsibble with implicit gaps. Missing rows would compress time
+# silently: the engine reads a history as consecutive steps. tsibble measures a
+# Date index in days, so a monthly series on a Date index is gappy by its rules;
+# a calendar index type is the fix there, not fill_gaps().
+check_no_gaps <- function(data, what, model_id = NA_character_,
+                          call = rlang::caller_env()) {
+  if (!any(tsibble::has_gaps(data)$.gaps)) {
+    return(invisible(data))
+  }
+  hints <- c("i" = "Make them explicit with {.fn tsibble::fill_gaps}.")
+  if (inherits(data[[tsibble::index_var(data)]], "Date")) {
+    hints <- c(hints, "i" = "For a monthly, quarterly or yearly series, index it by {.fn tsibble::yearmonth}, {.fn tsibble::yearquarter} or the year.")
+  }
+  zuk_abort_capability(
+    c(paste(what, "has implicit gaps in its index."), hints),
+    model_id = model_id,
+    capability = "index_gaps",
+    requested = "a tsibble with implicit gaps",
+    supported = "a tsibble with no implicit gaps",
+    call = call
+  )
 }
 
 # Generate `h` future index values per key by extending the observed index by
