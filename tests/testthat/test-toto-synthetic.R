@@ -154,3 +154,29 @@ test_that("a handle restored from a saved session is a classed, recoverable erro
     class = "zuk_error_capability"
   )
 })
+
+test_that("a context shorter than one patch is refused, not padded with zeros", {
+  model <- toto_synthetic_model()
+  levels <- c(0.1, 0.5, 0.9)
+  long <- 100 + 0.5 * seq_len(200)
+
+  # The final context patch is read as observed, as upstream does, so a
+  # shorter series would have zeros read as data: a constant 42 of length 1
+  # once forecast a median of 18. Refused alone, beside a long series, and
+  # through the engine, either side of the 32-point patch.
+  for (n in c(1L, 16L, 31L)) {
+    error <- expect_error(model$predict_fn(rep(42, n), 4L, levels),
+                          class = "zuk_error_context_length")
+    expect_s3_class(error, "zuk_error_recoverable")
+    expect_identical(error$requested, n)
+    expect_error(
+      model$predict_batch_fn(list(long, rep(42, n)), c(4L, 4L), levels, device = "cpu"),
+      class = "zuk_error_context_length"
+    )
+    expect_error(zuk_run_batches(model, list(rep(42, n)), 4L, levels),
+                 class = "zuk_error_context_length")
+  }
+  # One whole patch is enough, and a constant forecasts the constant.
+  q <- model$predict_fn(rep(42, 32L), 4L, levels)
+  expect_equal(q, matrix(42, 4L, 3L), tolerance = 1e-5)
+})

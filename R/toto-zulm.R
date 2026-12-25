@@ -193,6 +193,24 @@ toto_zulm_predict_batch <- function(runtime, contexts, horizons, quantile_levels
   zuk_check_user_interrupt()
   usable <- as.integer(config$context_length %||% 4096L)
   contexts <- lapply(contexts, function(ctx) utils::tail(as.numeric(ctx), usable))
+  # The final context patch is read as fully observed, as the reference does:
+  # training never leaves the end of a context unobserved. A series shorter
+  # than one patch would then have its left padding read as zeros of data, so
+  # it is refused rather than forecast from them.
+  lengths <- vapply(contexts, length, integer(1))
+  if (any(lengths < patch)) {
+    zuk_abort_context_length(
+      c(
+        "Toto needs at least one whole patch of context.",
+        "x" = "Received {.val {lengths[lengths < patch]}} observation{?s}.",
+        "i" = "Supply at least {.val {patch}} observations, or choose another model."
+      ),
+      model_id = config$model_id %||% NA_character_,
+      revision = config$revision %||% NA_character_,
+      requested = lengths[lengths < patch],
+      supported = c(minimum = patch, maximum = usable)
+    )
+  }
   width <- toto_round_up(max(vapply(contexts, length, integer(1))), patch)
   b <- length(contexts)
   values <- matrix(0, b, width)
