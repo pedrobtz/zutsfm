@@ -43,6 +43,23 @@ chronos2_zulm_store <- function(weights, config) {
       expected = names(map), actual = names(weights)
     )
   }
+  spec <- chronos2_expected_state_spec(config)
+  for (source in names(map)) {
+    value <- weights[[source]]
+    # zulm reads a row-major [out, in] tensor as the array c(in, out)
+    actual <- as.integer(if (is.null(dim(value))) length(value) else dim(value))
+    expected <- rev(as.integer(spec[[source]]))
+    if (!is.numeric(value) || !identical(actual, expected)) {
+      zuk_abort_checkpoint(
+        "Tensor {.val {source}} is incompatible with the pinned Chronos-2 layout.",
+        model_id = config$model_id %||% NA_character_,
+        revision = config$revision %||% NA_character_,
+        tensor = source,
+        expected = list(shape = rev(expected)),
+        actual = list(shape = rev(actual))
+      )
+    }
+  }
   p <- zulm::zl_params()
   for (source in names(map)) {
     value <- weights[[source]]
@@ -162,7 +179,6 @@ chronos2_zulm_predict_batch <- function(runtime, contexts, horizons, quantile_le
                                         config, groups = NULL) {
   if (!length(contexts)) return(list())
   horizons <- as.integer(horizons)
-  in_patch <- as.integer(config$input_patch_size)
   patch <- as.integer(config$output_patch_size)
   trained <- as.numeric(config$quantiles)
   matched <- zuk_match_quantile_levels(quantile_levels, trained)
@@ -181,7 +197,34 @@ chronos2_zulm_predict_batch <- function(runtime, contexts, horizons, quantile_le
   groups <- groups %||% list(id = as.character(seq_along(contexts)),
                              target = rep(TRUE, length(contexts)),
                              future = vector("list", length(contexts)))
+
+  # The encoder is bidirectional, so every future patch a row carries changes
+  # its forecast. One pass per output patch count keeps a series' forecast
+  # independent of its neighbours' horizons, as TimesFM groups by decode
+  # steps. A task's rows attend to one another, so a task stays whole, at the
+  # patch count of its longest row.
+  ids <- as.character(groups$id)
+  n_out <- as.integer(ceiling(horizons / patch))
+  n_out <- as.integer(stats::ave(n_out, ids, FUN = max))
+  out <- vector("list", length(contexts))
+  for (rows in split(seq_along(contexts), n_out)) {
+    part <- list(id = ids[rows], target = groups$target[rows],
+                 future = groups$future[rows])
+    out[rows[part$target]] <- chronos2_zulm_forward(
+      runtime, contexts[rows], horizons[rows], n_out[rows][[1L]], matched, config, part
+    )
+  }
+  out[groups$target]
+}
+
+# One forward pass over rows that share `n_out`, the output patch count;
+# returns one matrix per target row, in row order.
+chronos2_zulm_forward <- function(runtime, contexts, horizons, n_out, matched,
+                                  config, groups) {
   zuk_check_user_interrupt()
+  in_patch <- as.integer(config$input_patch_size)
+  patch <- as.integer(config$output_patch_size)
+  trained <- as.numeric(config$quantiles)
 
   # Left-pad each row to a whole number of patches; padding is unobserved.
   limit <- as.integer(config$context_length)
@@ -200,7 +243,6 @@ chronos2_zulm_predict_batch <- function(runtime, contexts, horizons, quantile_le
   stats <- chronos2_zulm_instance_norm(values, observed)
   scale <- function(v) asinh(zulm_f32((v - stats$loc) / stats$scale))
 
-  n_out <- as.integer(ceiling(max(horizons) / patch))
   padded <- n_out * patch
   # Known future values ride in the future patches; absent ones stay zero
   # and unobserved, which is how a pure forecast request looks.
@@ -258,9 +300,21 @@ chronos2_zulm_predict_batch <- function(runtime, contexts, horizons, quantile_le
 
   lapply(which(groups$target), function(i) {
     real <- matrix(aperm(block[, , , i, drop = FALSE], c(1, 3, 2, 4)), padded, nq)
-    real <- sinh(real) * stats$scale[[i]] + stats$loc[[i]]
-    real[seq_len(horizons[[i]]), matched, drop = FALSE]
+    real <- sinh(real[seq_len(horizons[[i]]), , drop = FALSE]) * stats$scale[[i]] +
+      stats$loc[[i]]
+    chronos2_repair_crossing(real)[, matched, drop = FALSE]
   })
+}
+
+# Nothing constrains the quantile heads to be monotone, and they cross, most
+# often on intermittent series: the reference returns them as they are, and
+# the engine refuses a crossing forecast as a defect. Sorting each step over
+# the whole trained grid, as the Toto port does, repairs that before the
+# requested levels are taken; a step that does not cross is left as it is. A
+# NaN is kept, last in its step, so the engine's finiteness check sees it.
+# Rows are steps and columns the trained levels.
+chronos2_repair_crossing <- function(real) {
+  t(apply(real, 1L, sort, na.last = TRUE))
 }
 
 chronos2_zulm_runtime <- function(config, weights) {

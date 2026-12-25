@@ -76,6 +76,14 @@ the contract tests beside it check that each mode does something: flipping a
 known future moves the forecast, and removing the other target or the past
 covariate changes it by more than 100 times the parity budget.
 
+Each fixture holds the network's raw quantile heads, as the reference's
+forward pass returns them, and they are not monotone: 11 of the 13 base
+series and 5 of the 13 small ones cross at some step. The port sorts each
+step over the trained grid before it selects levels (#52), so the parity
+test compares against the fixture after the same sort, and a second test
+compares the raw head, with the sort mocked out, so that a permuted quantile
+channel still fails.
+
 To regenerate, check out the pinned source and point `CHRONOS_CHECKPOINT` at
 the Hub snapshot of the checkpoint at its revision; the generator refuses a
 snapshot at any other revision.

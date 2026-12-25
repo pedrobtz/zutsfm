@@ -41,6 +41,24 @@ for (model_id in names(chronos2_checkpoints())) {
       }
     })
 
+    test_that(paste(model_id, "matches the raw reference head before the crossing repair"), {
+      skip_unless_chronos2_checkpoint()
+
+      # Sorting hides which channel holds which level, so parity after the
+      # repair alone would pass a head whose channels were permuted. With the
+      # repair switched off, every channel must match the reference as it is.
+      model <- chronos2_checkpoint_model(model_id)
+      local_mocked_bindings(chronos2_repair_crossing = function(real) real)
+      for (path in sort(list.files(pin$dir, pattern = "\\.json$", full.names = TRUE))) {
+        fixture <- read_chronos2_fixture(path)
+        actual <- predict_fixture(model, fixture)
+        for (series in seq_along(actual)) {
+          expect_close_f32(actual[[series]], expected_matrix(fixture, series, repaired = FALSE),
+                           atol = fixture$atol, rtol = fixture$rtol)
+        }
+      }
+    })
+
     test_that(paste(model_id, "returns the trained levels a caller asks for"), {
       skip_unless_chronos2_checkpoint()
 
@@ -135,6 +153,34 @@ for (model_id in names(chronos2_checkpoints())) {
       expect_gt(max(abs(informed[[1]] - alone) / budget), 100)
     })
 
+    test_that(paste(model_id, "repairs quantiles that cross on an intermittent series"), {
+      skip_unless_chronos2_checkpoint()
+
+      # #52: on this series both heads cross at some step when every trained
+      # level is asked for, and the small one at h = 64 even for 0.1/0.5/0.9.
+      model <- chronos2_checkpoint_model(model_id)
+      history <- chronos2_intermittent_history()
+      levels <- zuk_capabilities(model)$quantile_levels
+      fc <- forecast(model, history, h = 64L, quantile_levels = levels,
+                     index = "t", target = "y")
+      values <- unname(as.matrix(attr(fc, "quantiles")))
+      expect_identical(dim(values), c(64L, length(levels)))
+      expect_true(all(apply(values, 1L, function(row) all(diff(row) >= 0))))
+    })
+
+    test_that(paste(model_id, "forecasts a series alike beside a longer horizon"), {
+      skip_unless_chronos2_checkpoint()
+
+      # #56: AirPassengers at h = 12 moved by up to 8.8 (small) or 13.8 (base)
+      # when another series in the same call had h = 300.
+      model <- chronos2_checkpoint_model(model_id)
+      levels <- c(0.1, 0.5, 0.9)
+      air <- as.numeric(datasets::AirPassengers)
+      alone <- zuk_run_batches(model, list(air), 12L, levels)[[1]]
+      beside <- zuk_run_batches(model, list(air, rev(air)), c(12L, 300L), levels)
+      expect_close_f32(beside[[1]], alone, atol = 1e-4, rtol = 1e-5)
+    })
+
     test_that(paste(model_id, "passes contract conformance against the real checkpoint"), {
       skip_unless_chronos2_checkpoint()
 
@@ -171,4 +217,17 @@ test_that("the consumer's route through zuk_pretrained() and forecast() matches 
   actual <- unname(as.matrix(attr(fc, "quantiles")))
   expect_identical(dim(actual), dim(expected))
   expect_close_f32(actual, expected, atol = fixture$atol, rtol = fixture$rtol)
+})
+
+test_that("the consumer's intermittent series forecasts without crossing quantiles", {
+  skip_unless_chronos2_checkpoint()
+
+  # The reproducer of #52, verbatim: before the repair, step 48 had
+  # q0.1 > q0.5 and forecast() refused it as a contract defect.
+  model <- zuk_pretrained("autogluon/chronos-2-small", device = "cpu")
+  fc <- forecast(model, chronos2_intermittent_history(), h = 64, index = "t",
+                 target = "y")
+  values <- unname(as.matrix(attr(fc, "quantiles")))
+  expect_identical(dim(values), c(64L, 3L))
+  expect_true(all(values[, 1] <= values[, 2] & values[, 2] <= values[, 3]))
 })
