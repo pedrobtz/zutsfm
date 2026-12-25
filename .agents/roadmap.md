@@ -26,8 +26,9 @@ Chronos-2 needs is shipped. Stages 5 and 6 are closed.
 The runtime moved from R `torch` to zulm before `0.1.0` (zulm's design,
 D33; see [zulm is the runtime](#zulm-is-the-runtime-before-010)). Toto has run
 on zulm since Stage 8, Chronos-2 since Stage 9 and TimesFM since Stage 10.
-Stage 11 removed `torch`, so zulm is the only runtime, and Stage 7, release
-hardening, comes last.
+Stage 11 removed `torch`, so zulm is the only runtime. Stage 12 ran the full
+CI set and found no failure. Stage 7, release hardening, is next, and the
+Stage 13 review closes the path to `0.1.0`.
 
 | Architecture | Current state | `0.1.0` role |
 |---|---|---|
@@ -408,8 +409,11 @@ contract conformance, and independent numerical-parity fixtures.
 
 Stages are sequential release gates, not estimates. A stage is complete only
 when its exit gate is executable and green. Stages 8 to 11 were added on
-2026-12-25 to move the runtime to zulm, and Stage 7 now depends on them:
-it runs last, so the release is hardened on the runtime it ships with.
+2026-12-25 to move the runtime to zulm, and Stage 7 depends on them, so the
+release is hardened on the runtime it ships with. Stages 12 and 13 were added
+the same day: the full CI set runs before Stage 7, and a whole-package review
+follows it. The stages run in the order of the table below, which is not the
+order of their numbers.
 
 The CI tier says what a stage's pull request runs (`ci.md` in
 `pedrobtz/r-skills`): `quick` is the default profile, and `full` means the
@@ -429,7 +433,9 @@ the tiers.
 | 9 | Run Chronos-2 on zulm | full | **Complete** (2026-12-25) |
 | 10 | Run TimesFM 2.5 on zulm with state-tensor decode | full | **Complete** (2026-12-25) |
 | 11 | Remove the `torch` runtime | full | **Complete** (2026-12-25) |
+| 12 | Run the full CI set and fix what it finds | full | **Complete** (2026-12-25) |
 | 7 | Validate all three models and release `0.1.0` | full | Ready to start; documentation alignment outstanding |
+| 13 | Review the whole package | full | Waits for Stage 7 |
 
 ### Stage 0 — Honest baseline
 
@@ -1210,10 +1216,62 @@ Close-out on 2026-12-25:
   precision (zulm#118), and exact comparison for synthetic parity fixtures
   (zulm#119).
 
+### Stage 12 — Full CI
+
+Run the full CI set on `main` and fix what it finds, before Stage 7 hardens
+the release.
+
+Deliverables:
+
+- dispatch the full profile of `R-CMD-check`, `models` and `coverage` on
+  `main`, and read every leg;
+- decide whether a CRAN check would hit the vignette failure under
+  `_R_CHECK_DEPENDS_ONLY_=true` that Stage 11 noted (`rmarkdown` is a
+  `Suggests`), and fix it if so;
+- open an issue for each failure and fix it in this stage.
+
+Exit gate:
+
+- the three workflows are green in the full profile, and every finding is
+  fixed or recorded here.
+
+**CI.** `full`: this stage is the full set.
+
+**Tests.** None added: no run failed.
+
+Close-out on 2026-12-25, with `main` at `a060ebb`:
+
+- [`R-CMD-check` 51824207812](https://github.com/pedrobtz/zutsfm/actions/runs/51824207812)
+  passed with `Status: OK` on Ubuntu R-release and oldrel-1, macOS, Windows
+  and the `clang23`, `ubuntu-clang` and `ubuntu-gcc16` containers. The
+  runner legs report 708 passes and 32 skips: 30 checkpoint tests, the TTM
+  fixture test, and the generator pin test, which reads `.agents/` and so
+  cannot run from a built package (it runs in `models`);
+- [`models` 51824212571](https://github.com/pedrobtz/zutsfm/actions/runs/51824212571)
+  passed: the Toto replay, and the checkpoint-gated suite on macOS, Windows
+  and Ubuntu R-release and oldrel-1, each with 1079 passes and one skip (TTM);
+- [`coverage` 51824354031](https://github.com/pedrobtz/zutsfm/actions/runs/51824354031)
+  passed, at 74.8 percent;
+- `nosuggests` and `nold` did not run, since the `R-CMD-check` caller turns
+  neither on, and there is no valgrind leg: the package has no compiled code.
+  A local `R CMD check --as-cran` with `_R_CHECK_DEPENDS_ONLY_=true` passes
+  its examples and tests with the Suggests hidden;
+- **a CRAN check does not hit the vignette failure.** In a check where
+  neither `CI` nor `NOT_CRAN` is `true`, as on CRAN, knitr 1.51 writes a stub
+  ("The vignette could not be built because rmarkdown is not available")
+  instead of failing, and the rebuild is `OK`. With `CI=true` the same check
+  is an ERROR for all four vignettes, which is what Stage 11 saw. Nothing
+  changed here. *Writing R Extensions* does ask for `rmarkdown` beside
+  `knitr` in `VignetteBuilder`, which Stage 13's review may take up;
+- the same local check has one NOTE, "No news entries found" for `NEWS.md`:
+  R finds entries by version number, and "(development version)" has none.
+  Stage 7's `# zutsfm 0.1.0` heading clears it. CI does not report it.
+
 ### Stage 7 — Release hardening
 
 Turn the working implementation into a supportable release. Depends on
-Stages 8 to 11: it runs last, on the zulm runtime.
+Stages 8 to 11, so that it hardens the zulm runtime, and on Stage 12's full
+run. Stage 13's review follows it, and comes before any tag or submission.
 
 Deliverables:
 
@@ -1300,6 +1358,28 @@ Remaining on 2026-09-23, after Stages 5 and 6 closed:
   regenerated and re-verified under the new pin;
 - rerun the full checkpoint tier on `main`, record the green result here, tag
   `v0.1.0`, and submit.
+
+### Stage 13 — Review
+
+Review the whole package once Stage 7 is merged, before any tag or
+submission.
+
+Deliverables:
+
+- run `pkg-critical-review` (`pedrobtz/r-skills`), file its findings and fix
+  them;
+- then run `pkg-cran-review` and resolve every point.
+
+Exit gate:
+
+- every filed finding is closed, or recorded here as accepted with its
+  reason, and the full profile is green on the merge commit.
+
+**CI.** `full`: the last change before submission, which needs a green full
+run on its merge commit.
+
+**Tests.** Set by the findings: each fix brings the test that fails without
+it.
 
 ---
 
