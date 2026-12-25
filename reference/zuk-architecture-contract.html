@@ -109,7 +109,10 @@ beyond what the loader already resolved.</p>
 <p>Every architecture supplies <code>predict_fn</code>, and may additionally supply
 <code>predict_batch_fn</code> for true vectorised inference.</p>
 <p></p><div class="sourceCode"><pre><code><span id="cb1-1"><a href="#cb1-1" tabindex="-1"></a><span class="fu">predict_fn</span>(context, h, quantile_levels) <span class="ot">-&gt;</span> matrix[h, q]</span></code></pre><p></p></div><ul><li><p><code>context</code> — a numeric vector of observed history, <strong>oldest first</strong>, already
-truncated to <code>max_context</code> and with <code>NA</code> removed by <code><a href="zuk_run_batches.html">zuk_run_batches()</a></code>.</p></li>
+truncated to <code>max_context</code> and with <code>NA</code> removed by <code><a href="zuk_run_batches.html">zuk_run_batches()</a></code>.
+The engine refuses a context whose last value is missing, because a
+forecast is dated from the last row, and any value beyond the float32
+range, with a <code>zuk_error_capability</code> whose <code>capability</code> is <code>"context"</code>.</p></li>
 <li><p><code>h</code> — a positive integer horizon.</p></li>
 <li><p><code>quantile_levels</code> — a sorted numeric vector in <code>(0, 1)</code>.</p></li>
 <li><p>Returns a numeric matrix with <code>h</code> rows and <code>length(quantile_levels)</code>
@@ -143,10 +146,13 @@ a <strong>target</strong> has no future, a <strong>past-only covariate</strong> 
 future, and a <strong>future-known covariate</strong> is a non-target with future values.</p>
 <p><code><a href="zuk_run_batches.html">zuk_run_batches()</a></code> returns one matrix per <strong>target</strong> row, in the order those
 rows appear. Rows of one task are never split across batches, because a task
-is attended together.</p>
+is attended together. The rows of a task are aligned on their last value, so
+a task of several rows with an <code>NA</code> after a row's first observation is
+refused rather than shifted; leading <code>NA</code> are omitted as for any context.</p>
 <p>The engine dispatches on the version an architecture declares: a <code>1.0.0</code>
 architecture is called with four arguments and <em>cannot</em> receive <code>groups</code>, so
-it can neither break on one nor silently ignore one. <code>predict_fn</code> is
+it can neither break on one nor silently ignore one. A grouped request for
+such a model is refused with a recoverable <code>zuk_error_capability</code>. <code>predict_fn</code> is
 unchanged in both versions and remains the single-series fallback.</p>
     </div>
     <div id="invariants">

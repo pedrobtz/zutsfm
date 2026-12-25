@@ -178,14 +178,14 @@ enough, as long as the index and target columns are named:</p>
 <span><span class="co">#&gt;    store      month    .mean .distribution</span></span>
 <span><span class="co">#&gt; 1  north 2022-01-01 164.1529   quantile[3]</span></span>
 <span><span class="co">#&gt; 2  north 2022-02-01 164.1529   quantile[3]</span></span>
-<span><span class="co">#&gt; 3  north 2022-03-04 164.1529   quantile[3]</span></span>
-<span><span class="co">#&gt; 4  north 2022-04-04 164.1529   quantile[3]</span></span>
-<span><span class="co">#&gt; 5  north 2022-05-05 164.1529   quantile[3]</span></span>
-<span><span class="co">#&gt; 6  north 2022-06-05 164.1529   quantile[3]</span></span>
-<span><span class="co">#&gt; 7  north 2022-07-06 164.1529   quantile[3]</span></span>
-<span><span class="co">#&gt; 8  north 2022-08-06 164.1529   quantile[3]</span></span>
-<span><span class="co">#&gt; 9  north 2022-09-06 164.1529   quantile[3]</span></span>
-<span><span class="co">#&gt; 10 north 2022-10-07 164.1529   quantile[3]</span></span></code></pre></div>
+<span><span class="co">#&gt; 3  north 2022-03-01 164.1529   quantile[3]</span></span>
+<span><span class="co">#&gt; 4  north 2022-04-01 164.1529   quantile[3]</span></span>
+<span><span class="co">#&gt; 5  north 2022-05-01 164.1529   quantile[3]</span></span>
+<span><span class="co">#&gt; 6  north 2022-06-01 164.1529   quantile[3]</span></span>
+<span><span class="co">#&gt; 7  north 2022-07-01 164.1529   quantile[3]</span></span>
+<span><span class="co">#&gt; 8  north 2022-08-01 164.1529   quantile[3]</span></span>
+<span><span class="co">#&gt; 9  north 2022-09-01 164.1529   quantile[3]</span></span>
+<span><span class="co">#&gt; 10 north 2022-10-01 164.1529   quantile[3]</span></span></code></pre></div>
 <p>The forecast carries both views of the same predicted quantiles: a
 <code>distributional</code> column for the tidyverts, and the raw
 quantile matrix for the tidymodels prediction columns.</p>
@@ -194,7 +194,7 @@ quantile matrix for the tidymodels prediction columns.</p>
 <span><span class="co">#&gt;   store      month    .mean .distribution</span></span>
 <span><span class="co">#&gt; 1 north 2022-01-01 164.1529   quantile[3]</span></span>
 <span><span class="co">#&gt; 2 north 2022-02-01 164.1529   quantile[3]</span></span>
-<span><span class="co">#&gt; 3 north 2022-03-04 164.1529   quantile[3]</span></span></code></pre></div>
+<span><span class="co">#&gt; 3 north 2022-03-01 164.1529   quantile[3]</span></span></code></pre></div>
 <p>Note that the future index comes back as <code>Date</code>, the type
 it went in as. The engine extends an index in its own units, so a
 <code>yearmonth</code> panel returns <code>yearmonth</code>, an hourly
@@ -350,7 +350,7 @@ Evicting it does not touch anything on disk:</p>
 <span><span class="co">#&gt; 3  111749048                &lt;NA&gt;</span></span>
 <span><span class="co">#&gt; 4   16582848                &lt;NA&gt;</span></span>
 <span><span class="co">#&gt; 5    3240592                &lt;NA&gt;</span></span>
-<span><span class="co">#&gt; 6          0 2026-12-25 18:54:51</span></span>
+<span><span class="co">#&gt; 6          0 2026-12-25 20:18:32</span></span>
 <span></span>
 <span><span class="fu"><a href="../reference/zuk_unload.html">zuk_unload</a></span><span class="op">(</span><span class="st">"stub"</span><span class="op">)</span></span></code></pre></div>
 </div>

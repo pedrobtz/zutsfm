@@ -436,6 +436,10 @@
 <li>
 <strong>Effective context shrinks with the horizon</strong> — see the table above.</li>
 <li>
+<strong>Missing values are dropped, not modelled.</strong> A series’ <code>NA</code> values are removed before the forward pass. A series whose last value is <code>NA</code> is refused, because the forecast would be dated from the wrong row. So is a <code>tsibble</code> with implicit gaps, and, in a grouped Chronos-2 task, an <code>NA</code> after a row’s first observation. Toto needs at least one 32-point patch of context.</li>
+<li>
+<strong>Chronos-2 quantiles are sorted.</strong> Its quantile heads can cross, most often on intermittent series, so each step is sorted over the trained levels before the requested ones are taken. Where upstream’s heads cross, these values differ from upstream <code>predict_quantiles()</code>.</li>
+<li>
 <strong>Reference fixtures are not bit-reproducible across machines.</strong> Regenerating under the same pinned environment on different hardware moves expected outputs by a couple of float32 ulps, which is why parity uses an <code>atol</code>/<code>rtol</code> budget.</li>
 </ul>
 </div>

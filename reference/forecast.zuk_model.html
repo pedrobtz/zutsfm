@@ -133,7 +133,10 @@ appears in <code>future</code> is future-known; one that does not is past-only.<
 
 <dt id="arg-future">future<a class="anchor" aria-label="anchor" href="#arg-future"></a></dt>
 <dd><p>Data frame of future covariate values, carrying the <code>key</code>
-column and one column per future-known covariate, with <code>h</code> rows per series.</p></dd>
+column and one column per future-known covariate, with <code>h</code> rows per series.
+If it also carries the <code>index</code> column, each series' rows are ordered by it
+and must be indexed exactly as the forecast is; without it, rows are read
+in order. Covariates, past and future, must be finite numbers.</p></dd>
 
 
 <dt id="arg-group">group<a class="anchor" aria-label="anchor" href="#arg-group"></a></dt>
