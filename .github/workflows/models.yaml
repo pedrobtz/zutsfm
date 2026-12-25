@@ -160,11 +160,16 @@ jobs:
           r-version: ${{ matrix.config.r }}
           use-public-rspm: true
 
-      # zulm and zurand come from GitHub through Remotes.
+      # zulm and zurand come from GitHub through Remotes. The library cache
+      # is this job's own: setup-r-dependencies keys it on the OS, R and the
+      # lockfile only, and the other jobs' torch::install_torch() writes
+      # LibTorch into the torch package, so a shared cache carried LibTorch
+      # here and failed the assertion below.
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           extra-packages: any::testthat, any::pkgload
           needs: check
+          cache-version: no-libtorch
 
       # Keyed on every pinned revision the job reads, so bumping one
       # invalidates the cache by construction.
