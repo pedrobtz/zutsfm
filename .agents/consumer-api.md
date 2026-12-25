@@ -120,8 +120,9 @@ zuk_unload(model_id = NULL, revision = NULL, device = NULL)
   construct a model.
 - `zuk_pretrained()` resolves the revision and device, then reuses or creates
   a model handle. Models run on zulm, which is CPU-only until it has a GPU
-  backend, so `device` resolves to `"cpu"`; an explicit accelerator falls
-  back to it with a warning.
+  backend, so `device` is `NULL`, `"auto"` or `"cpu"` and resolves to
+  `"cpu"`. Any other value, a GPU such as `"cuda"` or `"mps"` included,
+  raises `zuk_error_device`, with `requested_device`, before any download.
   `reuse = FALSE` bypasses resident reuse without deleting downloaded files.
 - `zuk_cache_status()` returns checkpoint identity, resolved device, disk
   availability, resident state, estimated bytes, and last-use metadata.

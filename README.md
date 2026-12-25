@@ -237,11 +237,11 @@ cached handle or deleting downloaded files.
 - **Contract v1 is univariate and quantile-only.** No covariates, multivariate
   targets, sample paths, or fine-tuning. These are declared `FALSE` and rejected
   before inference rather than silently ignored.
-- **CPU only.** TimesFM, Toto and Chronos-2 run on zulm, which is CPU-only
-  until it has a GPU backend, so their handles are always on the CPU and
-  need no LibTorch. An explicit accelerator request falls back to the CPU
-  with a warning, and a handle refuses inference on another device. zulm
-  computes on one thread unless `zulm::zl_threads()` sets more.
+- **CPU only.** TimesFM, Toto and Chronos-2 run on zulm, which computes on
+  the CPU, so `device` is `NULL`, `"auto"` or `"cpu"`, and every handle is on
+  the CPU. Any other `device` fails with a classed `zuk_error_device` before
+  a checkpoint is loaded. zulm computes on one thread unless
+  `zulm::zl_threads()` sets more.
 - **`TSFM()` is not batched.** fabletools evaluates one key at a time. Use
   `forecast(model, panel, h) |> fabletools::as_fable()` for throughput.
 - **`.mean` differs by route.** fabletools derives it from the distribution, so

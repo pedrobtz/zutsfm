@@ -25,10 +25,8 @@ file is finalized for CRAN.
 
 * The deterministic suite is network-free and passes locally. Nothing in it
   downloads weights, contacts the Hub, or requires Python.
-* `torch` is an Import, but the LibTorch runtime it needs is downloaded
-  separately by `torch::install_torch()`. Tests that execute tensors skip when
-  that runtime is absent, which is expected on a CRAN check machine. The CI
-  matrix exercises both runtime-absent and runtime-installed configurations.
+* Every model runs on `zulm`, an ordinary package dependency with its tensor
+  library vendored, so no test skips for want of a separate runtime.
 * Numerical parity against the pinned TimesFM reference, and every test that
   loads the 925 MB checkpoint, are opt-in behind
   `ZUK_RUN_CHECKPOINT_TEST=true`. They were run locally against the Hub cache
@@ -39,8 +37,7 @@ file is finalized for CRAN.
 ## Examples and vignettes
 
 * Every exported function has a runnable example. They use the weight-free
-  `stub` fixture, so no example downloads anything, contacts the Hub, or needs
-  the LibTorch runtime. `zuk_download()` is the only `\dontrun{}`, because it
+  `stub` fixture, so no example downloads anything or contacts the Hub. `zuk_download()` is the only `\dontrun{}`, because it
   transfers a 925 MB checkpoint.
 * `zuk_models()` and `zuk_cache_status()` report whether a checkpoint is
   already on disk. They probe the `hfhub` cache with `local_files_only = TRUE`
