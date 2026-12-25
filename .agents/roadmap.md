@@ -1201,8 +1201,11 @@ Close-out on 2026-12-25:
 - `models.yaml` lost its `libtorch` job and every LibTorch install.
   `parity-zulm` folded into `parity`, which now runs the whole
   checkpoint-gated suite on macOS, Windows and Linux (release and
-  oldrel-1) and asserts that `torch` is not installed; the
-  `cache-version: no-libtorch` workaround went with it;
+  oldrel-1) and asserts that `torch` is neither installed nor loaded. The
+  `cache-version: no-libtorch` workaround became `no-torch` on both parity
+  jobs: a changed lockfile restores the newest library cache with the same
+  OS and R prefix, and every cache from before this stage holds `torch`,
+  which the first run found installed on every leg;
 - both asks are filed in `pedrobtz/zulm`: rounding doubles to single
   precision (zulm#118), and exact comparison for synthetic parity fixtures
   (zulm#119).
