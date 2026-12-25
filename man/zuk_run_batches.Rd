@@ -38,8 +38,9 @@ is a target and the result aligns to \code{contexts} as it always has.}
 A list of quantile matrices.
 }
 \description{
-Truncates each context to the model's \code{max_context}, then evaluates the
-model. Returns a list, aligned to \code{contexts}, of \verb{h x length(quantile_levels)}
+Omits missing values, truncates each context to the model's \code{max_context},
+then evaluates the model. A context whose last value is missing is refused,
+since a forecast is dated from the last row. Returns a list, aligned to \code{contexts}, of \verb{h x length(quantile_levels)}
 predictive-quantile matrices.
 }
 \examples{

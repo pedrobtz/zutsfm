@@ -42,6 +42,9 @@
 #'
 #' * `context` — a numeric vector of observed history, **oldest first**, already
 #'   truncated to `max_context` and with `NA` removed by [zuk_run_batches()].
+#'   The engine refuses a context whose last value is missing, because a
+#'   forecast is dated from the last row, and any value beyond the float32
+#'   range, with a `zuk_error_capability` whose `capability` is `"context"`.
 #' * `h` — a positive integer horizon.
 #' * `quantile_levels` — a sorted numeric vector in `(0, 1)`.
 #' * Returns a numeric matrix with `h` rows and `length(quantile_levels)`
@@ -86,11 +89,14 @@
 #'
 #' [zuk_run_batches()] returns one matrix per **target** row, in the order those
 #' rows appear. Rows of one task are never split across batches, because a task
-#' is attended together.
+#' is attended together. The rows of a task are aligned on their last value, so
+#' a task of several rows with an `NA` after a row's first observation is
+#' refused rather than shifted; leading `NA` are omitted as for any context.
 #'
 #' The engine dispatches on the version an architecture declares: a `1.0.0`
 #' architecture is called with four arguments and *cannot* receive `groups`, so
-#' it can neither break on one nor silently ignore one. `predict_fn` is
+#' it can neither break on one nor silently ignore one. A grouped request for
+#' such a model is refused with a recoverable `zuk_error_capability`. `predict_fn` is
 #' unchanged in both versions and remains the single-series fallback.
 #'
 #' @section Invariants:
