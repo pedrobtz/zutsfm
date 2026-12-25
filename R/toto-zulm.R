@@ -10,21 +10,8 @@
 # alignment, the inverse transform and the quantile sort. zulm holds the
 # network: one graph per batch shape, built once and cached.
 #
-# Layouts are zulm's, feature-first and column-major: torch's (B, L, D) is
-# c(D, L, B), and a torch weight [out, in] is the array c(in, out).
-
-# The weights as R arrays in zulm's layout: torch tensors (the synthetic
-# helper's) are reversed, arrays from zulm::zl_safetensors_read() already are.
-toto_zulm_arrays <- function(weights) {
-  lapply(weights, function(w) {
-    if (inherits(w, "torch_tensor")) {
-      a <- as.array(w$cpu())
-      if (length(dim(a)) > 1L) aperm(a) else as.numeric(a)
-    } else {
-      w
-    }
-  })
-}
+# Layouts are zulm's, feature-first and column-major: PyTorch's (B, L, D) is
+# c(D, L, B), and a PyTorch weight [out, in] is the array c(in, out).
 
 toto_zulm_store <- function(weights, config) {
   map <- toto_weight_map(config)
@@ -40,7 +27,8 @@ toto_zulm_store <- function(weights, config) {
       actual = names(weights)
     )
   }
-  w <- toto_zulm_arrays(weights)
+  # arrays in zulm's layout, as zulm::zl_safetensors_read() returns them
+  w <- weights
   names(w) <- unname(map[names(w)])
   p <- zulm::zl_params()
   put <- function(name, value) {
@@ -84,7 +72,7 @@ toto_zulm_store <- function(weights, config) {
   list(params = p, taus = taus)
 }
 
-# The network of toto-module.R as a zulm graph. `x` holds the inputs:
+# The network as a zulm graph. `x` holds the inputs:
 # patches c(2 * patch, P, B), mask c(P, P, 1, B), pos (i32, P), xq and xk
 # c(qk_dim, 1, P), anchor (i32, n_patches * B).
 toto_zulm_build <- function(store, config, n_patches) {
@@ -163,7 +151,10 @@ toto_zulm_xpos <- function(n, width, exponent, scale_base = 256) {
   array(rbind(s, matrix(1, width - half, n)), c(width, 1L, n))
 }
 
-# The causal scaler of toto-inference.R on R doubles: rows are series.
+# `PatchedCausalStdScaler` on R doubles: rows are series. Statistics
+# accumulate causally in double precision, then each patch adopts the
+# statistics at its own last position, so a patch is normalised by everything
+# up to its end and nothing after it.
 toto_zulm_scaler <- function(values, observed, patch, minimum_scale = 1e-6, correction = 1) {
   keep <- observed * 1
   cum <- function(m) t(apply(m, 1L, cumsum))
@@ -270,6 +261,8 @@ toto_zulm_predict_batch <- function(runtime, contexts, horizons, quantile_levels
   })
 }
 
+# Round to the nearest float32, kept as a double; until zulm exports one
+# (pedrobtz/zulm#118).
 zulm_f32 <- function(x) {
   d <- dim(x)
   y <- readBin(writeBin(as.double(x), raw(), size = 4), "double", n = length(x), size = 4)

@@ -141,8 +141,8 @@ toto_constructor <- function(config, weights = NULL) {
     )
   }
   runtime <- toto_zulm_runtime(config, weights)
-  # zulm is CPU-only, and zuk_pretrained() resolves a zulm port's device to
-  # the CPU (R/runtime.R), so the handle records the device it runs on.
+  # zulm is CPU-only, and zuk_pretrained() resolves every device request to
+  # the CPU (zuk_resolve_device()), so the handle records the device it runs on.
   device <- "cpu"
   config$device <- device
 

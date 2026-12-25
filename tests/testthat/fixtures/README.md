@@ -3,8 +3,8 @@
 Each native architecture ships a small set of **golden fixtures**: fixed inputs
 paired with the reference implementation's outputs. The parity tests
 (`test-parity-*.R`) replay them and assert the R port matches within float
-tolerance, so CI verifies correctness without needing Python, torch weights, or
-Hub access at run time.
+tolerance, so CI verifies correctness without needing Python or Hub access
+at run time, beyond the checkpoint download.
 
 ## Toto 2.0 4M
 
@@ -27,6 +27,24 @@ unobserved-patch attention mask.
 Upstream requires patch-aligned contexts and raises otherwise, so every length
 here is a multiple of 32. The port left-pads instead, and that padding path is
 covered by `batch_agreement`.
+
+### Synthetic weights: `toto/synthetic/cross_runtime.json`
+
+One fixture with no checkpoint behind it: what the R `torch` Toto module
+computed on unit-variance synthetic weights, frozen when roadmap Stage 11
+deleted that module. The module passed every official fixture above before
+the port moved to zulm, so its output is an oracle for weights the official
+fixtures do not cover, and `test-toto-synthetic.R` replays it on every
+R CMD check leg, with no download.
+
+`.agents/generate-toto-synthetic-reference.R` wrote it, at the commit the
+fixture records as `source_commit`, the last with the torch module; it cannot
+run on later commits. The weights are not committed: `toto_synthetic_weights()`
+in `helper-toto.R` regenerates them from the recorded seed and scale with R's
+default generators. Three series of different lengths and horizons, one of
+them negative, share one batch. The zulm port uses 0.6 percent of the
+`atol=1e-4, rtol=1e-5` budget; scaling any one of four weight tensors by 1.01
+fails it by 8.6 to 28 budgets.
 
 ## Chronos-2 and Chronos-2 Small
 
@@ -96,14 +114,13 @@ Roughly what each buys, from the default suite upwards:
 
 | Setting | Tests | Download |
 |---|---|---|
-| unset | 708 | none |
-| `toto2` | 756 | 16 MB |
-| `toto2,chronos2` | 979 | 606 MB |
-| `true` | 1074 | 1.5 GB |
+| unset | 744 | none |
+| `toto2` | 788 | 16 MB |
+| `toto2,chronos2` | 996 | 606 MB |
+| `true` | 1080 | 1.5 GB |
 
-CI runs the unset tier on every configuration --- that job is the standing
-proof the suite skips cleanly on a machine without LibTorch, which is what CRAN
-sees --- plus `toto2` on every push, and the full set on `main`.
+CI runs the unset tier on every configuration, which is what CRAN sees, plus
+`toto2` on every push, and the full set on every OS on `main` (models.yaml).
 
 Nothing here needs the checkpoints to test *structure*. Each architecture also
 has a synthetic-weight helper that exercises batch/loop agreement, determinism,
@@ -122,7 +139,7 @@ near 116, where a bare `1e-4` is `8.6e-7` relative — tighter than PyTorch's ow
 float32 default of `1.3e-6`, and only 3.3x above the observed spread.
 
 Tolerance is set by float32 accumulation, not by correctness. Reassociation
-across LibTorch builds and BLAS backends moves results by single-digit to
+across builds, ISA variants and BLAS backends moves results by single-digit to
 low-tens of ulps (one ulp is about `1.2e-7` relative); a structural error moves
 them by `1e-1` or more. Block-level checks use PyTorch's float32 defaults
 (`atol=1e-5, rtol=1.3e-6`); end-to-end model fixtures use `atol=1e-4, rtol=1e-5`.

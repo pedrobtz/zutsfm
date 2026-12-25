@@ -10,7 +10,8 @@ Description: Runs open time-series foundation models natively in 'R'. It
     provides a pretrained-checkpoint loader backed by a curated catalogue and an
     architecture constructor registry, a
     versioned execution contract and conformance harness, explicit capability
-    metadata, batched panel inference with device resolution, and a standard
+    metadata, batched panel inference on the CPU through the 'zulm' tensor
+    runtime, and a standard
     forecast object backed by 'distributional'. The first supported native
     architecture is 'TimesFM' 2.5, loaded from an immutable checkpoint and
     verified against pinned reference outputs; see Das et al. (2024)
@@ -31,8 +32,6 @@ Imports:
     hfhub,
     jsonlite,
     rlang,
-    safetensors,
-    torch,
     vctrs,
     zulm (>= 0.1.0)
 Suggests:

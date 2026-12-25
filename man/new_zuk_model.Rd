@@ -34,14 +34,15 @@ and \code{length(quantile_levels)} columns of predictive quantiles.}
 
 \item{device}{Resolved execution device attached to the handle.}
 
-\item{params}{Optional opaque parameter/state object (e.g. a torch module);
+\item{params}{Optional opaque parameter/state object (e.g. a zulm
+parameter store);
 \code{NULL} for the weight-free stub.}
 
 \item{predict_batch_fn}{Optional vectorised forward pass for true batched
 inference: \verb{function(contexts, horizons, quantile_levels, device)} where
 \code{contexts}/\code{horizons} are lists aligned by series, returning a list of
 per-series quantile matrices. When \code{NULL}, \code{\link[=zuk_run_batches]{zuk_run_batches()}} falls back
-to looping \code{predict_fn}. Native torch architectures supply this; the stub
+to looping \code{predict_fn}. Native architectures supply this; the stub
 does not.}
 
 \item{contract_version}{The architecture-contract version this model was

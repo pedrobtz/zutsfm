@@ -1,12 +1,12 @@
 # Stage 0 stub architecture.
 #
-# A weight-free, torch-free forecaster used to exercise the whole contract
+# A weight-free forecaster used to exercise the whole contract
 # (loader -> capabilities -> fit bridge -> batched inference -> forecast
 # object -> fable/yardstick adapters) before any native model exists. It is a
 # random-walk model: the point forecast is the last observed value and the
 # predictive spread grows with the square root of the horizon, scaled by the
 # empirical standard deviation of the context's first differences. This yields
-# honest, monotone quantiles without depending on torch, so Stage 0 tests run
+# honest, monotone quantiles without any tensor runtime, so Stage 0 tests run
 # anywhere.
 
 stub_predict_batch <- function(context, h, quantile_levels) {

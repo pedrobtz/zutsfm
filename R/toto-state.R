@@ -1,14 +1,14 @@
 # Portions derived from Toto 2.0, Copyright 2026 Datadog, Inc.
-# Translated and modified for R/torch by the zutsfm authors.
+# Translated and modified for R by the zutsfm authors.
 # Licensed under Apache-2.0; see inst/COPYRIGHTS and
 # inst/LICENSES/Apache-2.0.txt.
 
-# Checkpoint-to-module tensor mapping for the pinned Toto 2.0 4M checkpoint.
+# Checkpoint-to-store tensor mapping for the pinned Toto 2.0 4M checkpoint.
 #
-# The R module uses flat parameter names where the reference nests a module per
-# projection, so the map is explicit rather than an identity. Keeping it
-# explicit is what makes an unsupported checkpoint variant diagnosable before
-# any tensor is assigned.
+# The zulm store (R/toto-zulm.R) uses flat parameter names where the reference
+# nests a module per projection, so the map is explicit rather than an
+# identity. Keeping it explicit is what makes an unsupported checkpoint variant
+# diagnosable before any tensor is assigned.
 
 toto_weight_map <- function(config) {
   layers <- as.integer(config$num_layers)
@@ -45,32 +45,23 @@ toto_weight_map <- function(config) {
   ))
 }
 
-toto_load_module_weights <- function(module, weights, config) {
-  map <- toto_weight_map(config)
-  if (!is.list(weights) || is.null(names(weights))) {
-    zuk_abort_checkpoint(
-      "Toto requires a complete named state dict.",
-      model_id = config$model_id %||% NA_character_,
-      revision = config$revision %||% NA_character_,
-      expected = names(map),
-      actual = names(weights)
-    )
+# The u-muP primitives that R/toto-zulm.R composes follow the reference's
+# `dd_unit_scaling`: those factors apply at inference, not just training, and
+# nothing in the state dict hints at them, so a port that treats `uu.Linear`
+# as a plain linear layer maps all 48 tensors and computes the wrong answer.
+
+# One group of `layer_group_size` layers holds `num_variate_layers_per_group`
+# variate layers, placed last unless `variate_layer_first`.
+toto_is_variate_layer <- function(layer_idx, config) {
+  group <- as.integer(config$layer_group_size)
+  variate <- as.integer(config$num_variate_layers_per_group)
+  if (isTRUE(config$variate_layer_first)) {
+    layer_idx %% group < variate
+  } else {
+    layer_idx %% group >= group - variate
   }
-  missing <- setdiff(names(map), names(weights))
-  unexpected <- setdiff(names(weights), names(map))
-  module_names <- names(module$state_dict())
-  if (length(missing) || length(unexpected) || !setequal(unname(map), module_names)) {
-    zuk_abort_checkpoint(
-      "Toto checkpoint tensors do not map exactly onto the native module.",
-      model_id = config$model_id %||% NA_character_,
-      revision = config$revision %||% NA_character_,
-      tensor = if (length(missing)) missing[[1]] else NA_character_,
-      expected = module_names,
-      actual = names(weights)
-    )
-  }
-  mapped <- weights[names(map)]
-  names(mapped) <- unname(map)
-  module$load_state_dict(mapped, .refer_to_state_dict = TRUE)
-  invisible(module)
+}
+
+toto_round_up <- function(value, multiple) {
+  as.integer(ceiling(value / multiple) * multiple)
 }

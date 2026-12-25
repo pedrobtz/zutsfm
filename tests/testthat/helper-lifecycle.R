@@ -63,8 +63,17 @@ with_cache_test_loader <- function(code) {
         paths = paths
       )
     },
+    # Lets a test key a handle on a device other than the CPU.
     zuk_resolve_device = function(device = NULL) device %||% "cpu",
     zuk_manifest_cached = function(...) FALSE
   )
   force(code)
+}
+
+# A one-tensor safetensors file, written by zulm.
+zuk_test_safetensors <- function(path) {
+  p <- zulm::zl_params()
+  zulm::zl_param(p, "weight", 1L, init = zulm::zl_init_ones())
+  zulm::zl_save_safetensors(p, path)
+  invisible(path)
 }

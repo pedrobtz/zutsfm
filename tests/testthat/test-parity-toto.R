@@ -4,8 +4,7 @@
 # implementation (see .agents/generate-toto-reference.py). Loading the
 # checkpoint needs the Hub cache, so the whole file is opt-in; the structural
 # invariants that hold for any weights live in test-toto-synthetic.R and run
-# everywhere. Nothing here needs LibTorch: models.yaml's parity-zulm job runs
-# this file on every OS without it.
+# everywhere. models.yaml's parity job runs this file on every OS.
 
 test_that("native Toto matches the reference implementation on golden fixtures", {
   skip_unless_toto_checkpoint()
@@ -87,9 +86,9 @@ test_that("the consumer's route through zuk_pretrained() and forecast() matches 
   skip_unless_toto_checkpoint()
 
   # Every layer between the public verbs and the zulm graph is in the path:
-  # the catalogue, the loader (which reads the weights with zulm, not torch),
-  # device resolution, and the engine's batching. `device = "auto"` resolves
-  # to the CPU for a zulm port whatever torch reports.
+  # the catalogue, the loader (which reads the weights with zulm), device
+  # resolution, and the engine's batching. `device = "auto"` resolves to the
+  # CPU.
   fixture <- read_toto_fixture(file.path(toto_fixture_dir(), "typical.json"))
   model <- zuk_pretrained("Datadog/Toto-2.0-4m", device = "auto", reuse = FALSE)
   expect_identical(model$device, "cpu")

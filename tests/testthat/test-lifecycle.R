@@ -21,6 +21,8 @@ test_that("identical loads reuse a handle and the default LRU evicts", {
 })
 
 test_that("device and load-affecting options form distinct resident keys", {
+  # Every model runs on the CPU today, so the device here is one a future
+  # backend could resolve; the resolver is mocked (helper-lifecycle.R).
   old <- getOption("zuk.max_loaded_models")
   on.exit(options(zuk.max_loaded_models = old), add = TRUE)
   options(zuk.max_loaded_models = 4L)
@@ -83,11 +85,10 @@ test_that("unload filters resident handles and never changes disk state", {
 })
 
 test_that("explicit prefetch downloads the manifest without construction", {
-  skip_if_no_torch()
-  config_path <- tempfile(fileext = ".json")
+  config_path <- withr::local_tempfile(fileext = ".json")
   writeLines('{"model_type":"fixture"}', config_path)
-  weight_path <- tempfile(fileext = ".safetensors")
-  safetensors::safe_save_file(list(weight = torch::torch_ones(1)), weight_path)
+  weight_path <- withr::local_tempfile(fileext = ".safetensors")
+  zuk_test_safetensors(weight_path)
   calls <- character()
   record <- cache_test_record("fixture/a")
   record$state <- "scaffold"
@@ -107,21 +108,18 @@ test_that("explicit prefetch downloads the manifest without construction", {
   expect_identical(ls(envir = zutsfm:::.zuk_handle_cache), character())
 })
 
-test_that("safetensors readers close their file connections deterministically", {
-  skip_if_no_torch()
-  path <- tempfile(fileext = ".safetensors")
-  safetensors::safe_save_file(list(weight = torch::torch_ones(1)), path)
+test_that("the safetensors reader leaves no file connection open", {
+  path <- withr::local_tempfile(fileext = ".safetensors")
+  zuk_test_safetensors(path)
   gc()
   before <- rownames(showConnections())
   record <- cache_test_record("fixture/a")
-  record$architecture <- "cache-test"
   record$size_bytes <- unname(file.info(path)$size)
 
-  metadata <- zutsfm:::zuk_read_safetensors_metadata(path, record)
   state <- zutsfm:::zuk_load_state_dict(path, record, config = list())
 
-  expect_named(metadata, "weight")
-  expect_s3_class(state$weight, "torch_tensor")
+  expect_named(state, "weight")
+  expect_equal(as.numeric(state$weight), 1)
   expect_setequal(rownames(showConnections()), before)
 })
 
@@ -176,7 +174,6 @@ test_that("every supported checkpoint loads through the public loader", {
   # covers -- and nothing caught it.
   # This one walks every supported row, so it needs all of them.
   for (architecture in zuk_models()$architecture) skip_unless_checkpoint(architecture)
-  skip_if_no_torch()
 
   supported <- zuk_models()
   for (index in seq_len(nrow(supported))) {

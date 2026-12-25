@@ -1,7 +1,7 @@
 # A `zuk_model` is the uniform handle returned by `zuk_pretrained()`. It wraps
 # whatever executes a forward pass (`predict_fn`) together with the metadata the
 # rest of the package needs to dispatch, validate, and report. Every
-# architecture — the Stage 0 stub, and the native torch modules that follow —
+# architecture — the Stage 0 stub, and the native ports on zulm —
 # produces one of these, so the fit/forecast layers never branch on architecture.
 
 #' Construct a model handle
@@ -16,13 +16,14 @@
 #'   and `length(quantile_levels)` columns of predictive quantiles.
 #' @param model_id,revision Provenance of the checkpoint.
 #' @param device Resolved execution device attached to the handle.
-#' @param params Optional opaque parameter/state object (e.g. a torch module);
+#' @param params Optional opaque parameter/state object (e.g. a zulm
+#'   parameter store);
 #'   `NULL` for the weight-free stub.
 #' @param predict_batch_fn Optional vectorised forward pass for true batched
 #'   inference: `function(contexts, horizons, quantile_levels, device)` where
 #'   `contexts`/`horizons` are lists aligned by series, returning a list of
 #'   per-series quantile matrices. When `NULL`, [zuk_run_batches()] falls back
-#'   to looping `predict_fn`. Native torch architectures supply this; the stub
+#'   to looping `predict_fn`. Native architectures supply this; the stub
 #'   does not.
 #' @param contract_version The architecture-contract version this model was
 #'   written against; see `?`[zuk-architecture-contract]. Defaults to `1.0.0`,

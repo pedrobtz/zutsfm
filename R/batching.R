@@ -3,7 +3,7 @@
 # This module is the single choke point through which every architecture is
 # executed, so context truncation, batching, and device selection live in one
 # place rather than being re-implemented per model. The stub runs series-by-
-# series via `predict_fn`; native torch architectures supply a vectorised
+# series via `predict_fn`; native architectures supply a vectorised
 # `predict_batch_fn` and are fed in chunks of `batch_size`.
 
 # Default batch size, overridable with `options(zuk.batch_size = ...)`.
@@ -11,121 +11,65 @@ zuk_default_batch_size <- function() {
   as.integer(getOption("zuk.batch_size", 64L))
 }
 
-# Validate a device string. Accepts "auto", "cpu", "mps", "cuda", and indexed
-# CUDA devices like "cuda:1".
+# A device string zutsfm can run on. zulm is CPU-only until it has a GPU
+# backend, so only "auto" and "cpu" are valid.
 is_valid_device <- function(device) {
   length(device) == 1L && is.character(device) && !is.na(device) &&
-    grepl("^(auto|cpu|mps|cuda(:[0-9]+)?)$", device)
+    grepl("^(auto|cpu)$", device)
+}
+
+# A GPU spelling, as R torch named them. It is refused with its own message:
+# the request is well formed, but no backend serves it.
+is_gpu_device <- function(device) {
+  length(device) == 1L && is.character(device) && !is.na(device) &&
+    grepl("^(mps|cuda(:[0-9]+)?)$", device)
 }
 
 #' Resolve a compute device
 #'
-#' Returns a concrete device string for torch models. `"auto"` (the default,
-#' overridable with `options(zuk.device = ...)`) picks CUDA, then MPS, then CPU,
-#' based on what the installed torch backend reports, and warns if a requested
-#' accelerator is unavailable, falling back to CPU. Without torch it is always
-#' `"cpu"`, so the stub path never touches torch.
+#' Returns the device a model runs on. Every model runs on zulm, which is
+#' CPU-only until it has a GPU backend, so `"auto"` (the default, overridable
+#' with `options(zuk.device = ...)`) and `"cpu"` both resolve to `"cpu"`. Any
+#' other request, a GPU such as `"cuda"` or `"mps"` included, fails with a
+#' classed `zuk_error_device` before a model is loaded.
 #'
-#' @param device One of `"auto"`, `"cpu"`, `"mps"`, `"cuda"`, `"cuda:N"`, or
-#'   `NULL` to read the `zuk.device` option.
-#' @return A concrete device string (never `"auto"`).
+#' @param device `"auto"`, `"cpu"`, or `NULL` to read the `zuk.device`
+#'   option.
+#' @return `"cpu"`.
 #' @export
 #' @examples
-#' zuk_resolve_device("cpu")
+#' zuk_resolve_device()
 #'
-#' # "auto" picks the best backend the installed torch reports.
-#' zuk_resolve_device("auto")
+#' # A GPU request is a recoverable, classed error.
+#' tryCatch(zuk_resolve_device("cuda"), zuk_error_device = function(e) {
+#'   e$requested_device
+#' })
 zuk_resolve_device <- function(device = NULL) {
   device <- device %||% getOption("zuk.device", "auto")
+  if (is_gpu_device(device)) {
+    zuk_abort_device(c(
+      "Device {.val {device}} is not available.",
+      "i" = "zutsfm runs on zulm, which has no GPU backend yet.",
+      "i" = "Use {.val cpu}, or {.code NULL} for the default."
+    ), requested_device = device)
+  }
   if (!is_valid_device(device)) {
     zuk_abort_device(c(
       "Invalid {.arg device}: {.val {device}}.",
-      "i" = "Use one of {.val auto}, {.val cpu}, {.val mps}, {.val cuda}, or {.val cuda:N}."
+      "i" = "Use {.val auto} or {.val cpu}."
     ), requested_device = device)
   }
-  if (!identical(device, "auto")) {
-    return(validate_available_device(device))
-  }
-  if (!requireNamespace("torch", quietly = TRUE)) {
-    return("cpu")
-  }
-  if (isTRUE(tryCatch(torch::cuda_is_available(), error = function(e) FALSE))) {
-    return("cuda")
-  }
-  if (isTRUE(tryCatch(torch::backends_mps_is_available(), error = function(e) FALSE))) {
-    return("mps")
-  }
   "cpu"
-}
-
-# For an explicitly requested accelerator, confirm the backend actually has it;
-# warn and fall back to CPU rather than erroring deep in a forward pass.
-validate_available_device <- function(device) {
-  backend <- sub(":.*$", "", device)
-  if (backend == "cpu" || !requireNamespace("torch", quietly = TRUE)) {
-    return(device)
-  }
-  available <- switch(
-    backend,
-    cuda = isTRUE(tryCatch(torch::cuda_is_available(), error = function(e) FALSE)),
-    mps  = isTRUE(tryCatch(torch::backends_mps_is_available(), error = function(e) FALSE)),
-    TRUE
-  )
-  if (!available) {
-    cli::cli_warn(c(
-      "Requested device {.val {device}} is not available; falling back to {.val cpu}.",
-      "i" = "Check your torch installation and drivers."
-    ))
-    return("cpu")
-  }
-  device
-}
-
-#' Set or get the default zutsfm compute device
-#'
-#' Thin wrapper over the `zuk.device` option consulted by
-#' [zuk_resolve_device()].
-#'
-#' @param device A device string, or `NULL` to only read the current setting.
-#' @return Invisibly, the previous option value.
-#' @export
-#' @examples
-#' previous <- zuk_set_device("cpu")
-#' zuk_resolve_device()
-#'
-#' # Restore whatever was configured before.
-#' zuk_set_device(previous)
-zuk_set_device <- function(device) {
-  if (!is_valid_device(device)) {
-    zuk_abort_device(
-      "Invalid {.arg device}: {.val {device}}.",
-      requested_device = device
-    )
-  }
-  old <- getOption("zuk.device", "auto")
-  options(zuk.device = device)
-  invisible(old)
-}
-
-# Move a torch tensor or module to a device. No-op fallback keeps non-torch
-# code paths (the stub) working; native architectures call this in their
-# forward pass.
-zuk_to_device <- function(x, device) {
-  if (!requireNamespace("torch", quietly = TRUE)) {
-    return(x)
-  }
-  x$to(device = torch::torch_device(device))
 }
 
 # An explicit, testable interrupt boundary between units of work.
 #
 # This does not itself poll for an interrupt: R delivers pending interrupts at
 # its own evaluation-loop boundaries, which is what makes a long batched run
-# interruptible between chunks. A single torch call is not interruptible by
-# either mechanism. What this function guarantees is the boundary's *placement*
-# --- and the option hook lets tests drive a condition through it deterministically,
-# to prove interrupts are neither swallowed nor rewrapped as engine errors and
-# that no partial forecast escapes.
+# interruptible between chunks. What this function guarantees is the
+# boundary's *placement* --- and the option hook lets tests drive a condition
+# through it deterministically, to prove interrupts are neither swallowed nor
+# rewrapped as engine errors and that no partial forecast escapes.
 zuk_check_user_interrupt <- function() {
   hook <- getOption("zuk.interrupt_check", NULL)
   if (is.function(hook)) hook()
