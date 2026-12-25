@@ -25,9 +25,9 @@ chronos2_required_fixtures <- function() {
     "long_context", "context_truncation")
 }
 
+# Chronos-2 runs on zulm, so its checkpoint tests need no LibTorch.
 skip_unless_chronos2_checkpoint <- function() {
   skip_unless_checkpoint("chronos2")
-  skip_if_no_torch()
   skip_if_not_installed("jsonlite")
 }
 
@@ -63,8 +63,7 @@ chronos2_checkpoint_model <- function(model_id) {
   config$revision <- revision
   config$device <- "cpu"
   model <- chronos2_constructor(
-    config,
-    safetensors::safe_load_file(paths[["model.safetensors"]], framework = "torch")
+    config, zulm::zl_safetensors_read(paths[["model.safetensors"]])
   )
   assign(model_id, model, envir = chronos2_models)
   model

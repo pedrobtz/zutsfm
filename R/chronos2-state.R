@@ -1,14 +1,15 @@
 # Portions derived from Chronos-2, Copyright Amazon.com, Inc. or its affiliates.
-# Translated and modified for R/torch by the zutsfm authors.
+# Translated and modified for R by the zutsfm authors.
 # Licensed under Apache-2.0; see inst/COPYRIGHTS and
 # inst/LICENSES/Apache-2.0.txt.
 
-# Checkpoint-to-module tensor mapping for the pinned Chronos-2 checkpoint.
+# Checkpoint-to-store tensor mapping for the pinned Chronos-2 checkpoint.
 #
 # Upstream nests each block's two attention sublayers under `layer.0` and
-# `layer.1`, with the feed-forward at `layer.2`; the R module names them for
-# what they attend over. The map is explicit so an unsupported checkpoint
-# variant is diagnosable before any tensor is assigned.
+# `layer.1`, with the feed-forward at `layer.2`; the zulm store
+# (R/chronos2-zulm.R) names them for what they attend over. The map is
+# explicit so an unsupported checkpoint variant is diagnosable before any
+# tensor is assigned.
 
 chronos2_weight_map <- function(config) {
   map <- c(
@@ -49,32 +50,4 @@ chronos2_weight_map <- function(config) {
     ))
   }
   map
-}
-
-chronos2_load_module_weights <- function(module, weights, config) {
-  map <- chronos2_weight_map(config)
-  if (!is.list(weights) || is.null(names(weights))) {
-    zuk_abort_checkpoint(
-      "Chronos-2 requires a complete named state dict.",
-      model_id = config$model_id %||% NA_character_,
-      revision = config$revision %||% NA_character_,
-      expected = names(map), actual = names(weights)
-    )
-  }
-  missing <- setdiff(names(map), names(weights))
-  unexpected <- setdiff(names(weights), names(map))
-  module_names <- names(module$state_dict())
-  if (length(missing) || length(unexpected) || !setequal(unname(map), module_names)) {
-    zuk_abort_checkpoint(
-      "Chronos-2 checkpoint tensors do not map exactly onto the native module.",
-      model_id = config$model_id %||% NA_character_,
-      revision = config$revision %||% NA_character_,
-      tensor = if (length(missing)) missing[[1]] else NA_character_,
-      expected = module_names, actual = names(weights)
-    )
-  }
-  mapped <- weights[names(map)]
-  names(mapped) <- unname(map)
-  module$load_state_dict(mapped, .refer_to_state_dict = TRUE)
-  invisible(module)
 }

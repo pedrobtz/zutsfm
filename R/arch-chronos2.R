@@ -1,5 +1,5 @@
 # Portions derived from Chronos-2, Copyright Amazon.com, Inc. or its affiliates.
-# Translated and modified for R/torch by the zutsfm authors.
+# Translated and modified for R by the zutsfm authors.
 # Licensed under Apache-2.0; see inst/COPYRIGHTS and
 # inst/LICENSES/Apache-2.0.txt.
 
@@ -122,7 +122,7 @@ chronos2_capabilities <- function(config) {
 }
 
 chronos2_constructor <- function(config, weights = NULL) {
-  zuk_require_namespace("torch", reason = "It is needed for native Chronos-2 inference.")
+  zuk_require_namespace("zulm", reason = "It is the tensor runtime for native Chronos-2 inference.")
   # The Hub config nests the forecasting settings; flatten them so one record
   # describes the checkpoint.
   if (!is.null(config$chronos_config)) {
@@ -143,11 +143,11 @@ chronos2_constructor <- function(config, weights = NULL) {
       expected = "a complete named state dict", actual = NULL
     )
   }
-  module <- chronos2_module(config)
-  chronos2_load_module_weights(module, weights, config)
-  device <- config$device %||% "cpu"
-  module$to(device = torch::torch_device(device))
-  module$eval()
+  runtime <- chronos2_zulm_runtime(config, weights)
+  # zulm is CPU-only, and zuk_pretrained() resolves a zulm port's device to
+  # the CPU (R/runtime.R), so the handle records the device it runs on.
+  device <- "cpu"
+  config$device <- device
 
   predict_batch <- function(contexts, horizons, quantile_levels,
                             device = config$device, groups = NULL) {
@@ -155,13 +155,13 @@ chronos2_constructor <- function(config, weights = NULL) {
       zuk_abort_device(
         c(
           "Inference device {.val {device}} differs from the loaded Chronos-2 handle.",
-          "i" = "Load a separate handle with {.code zuk_pretrained(..., device = {device})}."
+          "i" = "Chronos-2 runs on zulm, which is CPU-only: use {.val cpu}."
         ),
         requested_device = device, resolved_device = config$device
       )
     }
-    chronos2_predict_batch(module, contexts, horizons, quantile_levels, config,
-                           device, groups)
+    chronos2_zulm_predict_batch(runtime, contexts, horizons, quantile_levels,
+                                config, groups)
   }
   predict_one <- function(context, h, quantile_levels) {
     predict_batch(list(context), as.integer(h), quantile_levels, device)[[1]]
@@ -176,7 +176,7 @@ chronos2_constructor <- function(config, weights = NULL) {
     model_id = config$model_id %||% NA_character_,
     revision = config$revision %||% NA_character_,
     device = device,
-    params = module,
+    params = runtime$store,
     contract_version = "1.1.0"
   )
 }
