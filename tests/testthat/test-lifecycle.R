@@ -332,3 +332,77 @@ test_that("a tensor not stored as doubles is refused by name", {
     expect_s3_class(error, "zuk_error_internal")
   }
 })
+
+test_that("the handle cache evicts the least recently used handle", {
+  # At a limit of 1, evicting the least recently used handle and evicting
+  # the oldest are the same; at 2 they are not (#72).
+  withr::local_options(zuk.max_loaded_models = 2L)
+  with_cache_test_loader({
+    a <- zuk_pretrained("fixture/a")
+    expect_identical(resident_ids(), "fixture/a")
+    zuk_pretrained("fixture/b")
+    expect_identical(resident_ids(), c("fixture/a", "fixture/b"))
+    # A hit makes `a` the most recently used, so `b` is the one evicted.
+    expect_identical(zuk_pretrained("fixture/a")$params$identity, a$params$identity)
+    zuk_pretrained("fixture/c")
+    expect_identical(resident_ids(), c("fixture/a", "fixture/c"))
+    expect_identical(zuk_pretrained("fixture/a")$params$identity, a$params$identity)
+
+    # Three loads with no hit between them evict the first.
+    zuk_unload()
+    for (id in c("fixture/a", "fixture/b", "fixture/c")) zuk_pretrained(id)
+    expect_identical(resident_ids(), c("fixture/b", "fixture/c"))
+  })
+})
+
+test_that("a resident cache limit that is not a count is refused without a warning", {
+  with_cache_test_loader({
+    # 3e9 and 2^31 are whole numbers past the integer range (#61).
+    for (value in list(-1, 1.5, NA, NA_real_, NaN, Inf, 3e9, 2^31, "2", c(1, 2), TRUE)) {
+      withr::local_options(zuk.max_loaded_models = value)
+      expect_no_warning(
+        error <- expect_error(zuk_pretrained("fixture/a"), class = "zuk_error_capability")
+      )
+      expect_identical(error$capability, "resident_cache_size")
+      expect_identical(resident_ids(), character())
+    }
+    withr::local_options(zuk.max_loaded_models = .Machine$integer.max)
+    expect_identical(zuk_max_loaded_models(), .Machine$integer.max)
+    withr::local_options(zuk.max_loaded_models = 2)
+    expect_identical(zuk_max_loaded_models(), 2L)
+  })
+})
+
+test_that("a failed or interrupted construction leaves the handle cache as it was", {
+  # zuk_pretrained() caches a handle only once its constructor has returned
+  # it, so a construction that fails part-way leaves nothing to serve (#49).
+  withr::local_options(zuk.max_loaded_models = 2L)
+  with_cache_test_loader({
+    first <- zuk_pretrained("fixture/a")
+    working <- zuk_registry_get("cache-test")
+    expect_unchanged <- function() {
+      entries <- zuk_resident_entries()
+      expect_identical(vapply(entries, `[[`, character(1), "model_id"), "fixture/a")
+      expect_identical(entries[[1]]$handle$params$identity, first$params$identity)
+    }
+
+    zuk_register_arch("cache-test", function(config, weights) {
+      rlang::abort("Construction failed.", class = "test_construction_failure")
+    }, overwrite = TRUE)
+    expect_error(zuk_pretrained("fixture/b"), class = "test_construction_failure")
+    expect_unchanged()
+
+    zuk_register_arch("cache-test", function(config, weights) {
+      stop(structure(list(message = "", call = NULL), class = c("interrupt", "condition")))
+    }, overwrite = TRUE)
+    interrupted <- tryCatch(zuk_pretrained("fixture/b"), interrupt = function(e) "interrupted")
+    expect_identical(interrupted, "interrupted")
+    expect_unchanged()
+
+    # The next load builds afresh rather than serving anything left over.
+    zuk_register_arch("cache-test", working, overwrite = TRUE)
+    second <- zuk_pretrained("fixture/b")
+    expect_identical(second$params$build, first$params$build + 1L)
+    expect_identical(resident_ids(), c("fixture/a", "fixture/b"))
+  })
+})

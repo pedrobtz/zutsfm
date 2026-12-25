@@ -242,8 +242,11 @@ zuk_handle_key <- function(model_id, revision, device, options) {
 
 zuk_max_loaded_models <- function() {
   value <- getOption("zuk.max_loaded_models", 1L)
+  # Bounded at the integer range: as.integer() would turn a larger whole
+  # number into NA, with a warning, and the cache trim then fails unclassed.
   if (length(value) != 1L || !is.numeric(value) || is.na(value) ||
-      !is.finite(value) || value < 0 || value != floor(value)) {
+      !is.finite(value) || value < 0 || value != floor(value) ||
+      value > .Machine$integer.max) {
     zuk_abort_capability(
       "Option {.code zuk.max_loaded_models} must be one non-negative integer.",
       capability = "resident_cache_size",

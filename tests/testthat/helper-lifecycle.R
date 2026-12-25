@@ -22,7 +22,7 @@ cache_test_record <- function(model_id) {
 }
 
 with_cache_test_loader <- function(code) {
-  records <- list(cache_test_record("fixture/a"), cache_test_record("fixture/b"))
+  records <- lapply(c("fixture/a", "fixture/b", "fixture/c"), cache_test_record)
   builds <- 0L
   constructor <- function(config, weights) {
     builds <<- builds + 1L
@@ -88,4 +88,10 @@ hostile_upstream_text <- function() {
 
 expect_not_evaluated <- function() {
   expect_identical(Sys.getenv("ZUK_TEST_EVAL", "unset"), "unset")
+}
+
+# The model ids that hold a resident handle, in order.
+resident_ids <- function() {
+  status <- zuk_cache_status()
+  sort(status$model_id[status$resident])
 }
