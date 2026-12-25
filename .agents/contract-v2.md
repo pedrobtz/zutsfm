@@ -116,6 +116,9 @@ the future window is shared; disagreement is a `zuk_error_capability`.
   would shift the row's earlier values against the others. Leading `NA` keep
   the alignment and are still omitted. Passing the gap through the
   architecture's observed mask is the better long-term answer.
+- The adapters (`forecast()`, `TSFM()`) refuse a covariate value that is
+  not a finite number, past or future (#58), with `zuk_error_capability`:
+  dropping it would shift the covariate against its target.
 - Covariate rows are truncated on the same rule, so a task's rows may differ in
   observed length. Padding and validity masking belong to the architecture, not
   the engine, exactly as they do for a mixed-length v1 batch.
