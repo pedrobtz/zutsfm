@@ -130,7 +130,10 @@ suite. The checkpoint tiers are occasional, and CI runs them (see below).
 
 - `R-CMD-check.yaml` calls r-actions `r-cmd-check.yml` with `profile: auto`.
   It runs weekly on Sunday at 15:41 UTC. No leg installs LibTorch, which is
-  the proof that the suite skips cleanly the way CRAN will run it.
+  the proof that the suite skips cleanly the way CRAN will run it. Its
+  `pre-install`, `.github/ci-binaries.R`, gives the R-devel Linux legs their
+  dependencies as cran.r-universe.dev binaries. clang23's flang cannot build
+  quadprog from source.
 - `coverage.yaml` calls `coverage.yml`. Tests that need LibTorch skip there.
 - `pkgdown.yaml` calls `pkgdown.yml`.
 - `assurance.yaml` calls `assurance.yml` with `ungated-jobs: fail`. It holds
