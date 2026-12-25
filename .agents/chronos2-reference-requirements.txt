@@ -1,8 +1,19 @@
-# Pinned environment for generate-chronos2-reference.py.
-# The chronos package itself is installed from the pinned source checkout.
-numpy==2.3.5
+# Pinned environment for generate-chronos2-reference.py, on Python 3.13
+# (numpy 2.5 needs 3.12 or later). The chronos package itself is imported
+# from the pinned source checkout, so its own dependencies are pinned here.
+#
+# Corrected on 2026-12-25 to the environment the committed fixtures record.
+# The earlier file pinned numpy 2.3.5, while every fixture records 2.5.2,
+# and it could not be installed: transformers 5.16.1 requires
+# huggingface_hub>=1.5.0 and safetensors>=0.8.0. torch and transformers are
+# unchanged. Under this file the seven original fixtures regenerate
+# bit-identically; numpy 2.3.5 gives the same bits, so the old pin was wrong
+# but harmless to the numbers.
+numpy==2.5.2
 torch==2.14.0
 transformers==5.16.1
 einops==0.8.1
-huggingface_hub==0.36.0
-safetensors==0.7.0
+huggingface_hub==1.30.0
+safetensors==0.8.0
+pandas==3.0.5
+accelerate==1.14.0
