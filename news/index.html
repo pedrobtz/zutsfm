@@ -72,7 +72,8 @@
     <div class="section level2">
 <h2 class="page-header" data-toc-text="development version" id="zutsfm-development-version">zutsfm (development version)<a class="anchor" aria-label="anchor" href="#zutsfm-development-version"></a></h2>
 <ul><li>Initial version.</li>
-<li>Toto 2.0 4M runs on zulm, the portfolio’s native tensor runtime: its weights are read and its network runs without LibTorch. zulm is CPU-only, so a Toto handle is always on the CPU, and an explicit accelerator request falls back to it with a warning. TimesFM and Chronos-2 still run on <code>torch</code> until they move.</li>
+<li>Toto 2.0 4M runs on zulm, the portfolio’s native tensor runtime: its weights are read and its network runs without LibTorch. zulm is CPU-only, so a Toto handle is always on the CPU, and an explicit accelerator request falls back to it with a warning. TimesFM still runs on <code>torch</code> until it moves.</li>
+<li>Chronos-2 runs on zulm too, for both <code>amazon/chronos-2</code> and <code>autogluon/chronos-2-small</code>: every input mode, multivariate targets and past and known-future covariates included, matches the pinned reference without LibTorch, and its handle is always on the CPU. zulm computes on one thread unless told otherwise; <code><a href="https://pedrobtz.github.io/zulm/reference/zl_threads.html" class="external-link">zulm::zl_threads()</a></code> sets more.</li>
 <li>
 <code><a href="../reference/zuk_download.html">zuk_download()</a></code>, and with it <code><a href="../reference/zuk_pretrained.html">zuk_pretrained()</a></code>, no longer refuses every checkpoint on Windows as the wrong size. hfhub caches files as symlinks, and the size check measured the link rather than the file (<a href="https://github.com/pedrobtz/zutsfm/issues/41" class="external-link">#41</a>).</li>
 <li>Renamed from zukzeit to zutsfm before any CRAN release. Function, class and option names keep their <code>zuk</code> prefix.</li>
