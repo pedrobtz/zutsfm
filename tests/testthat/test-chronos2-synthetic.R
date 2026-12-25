@@ -187,3 +187,65 @@ test_that("a chronos_config that is not a JSON object is a checkpoint error", {
     expect_identical(error$tensor, "config.json")
   }
 })
+
+test_that("every pinned config field is checked, one at a time", {
+  # Each row changes one field of a pinned configuration and nothing else
+  # (#67, #71). A field that changes only the arithmetic, such as the norm
+  # epsilon, loads as cleanly as the right one and moves the forecast, so
+  # each must be refused on its own.
+  perturbed <- list(
+    d_model = 640L, d_ff = 4096L, num_heads = 16L, num_layers = 8L, d_kv = 32L,
+    input_patch_size = 32L, output_patch_size = 32L, input_patch_stride = 8L,
+    context_length = 4096L, max_output_patches = 32L, quantiles = c(0.1, 0.5, 0.9),
+    layer_norm_epsilon = 1e-5, rope_theta = 5e5, time_encoding_scale = 1,
+    vocab_size = 3L, reg_token_id = 2L,
+    dense_act_fn = "gelu", is_gated_act = TRUE, use_arcsinh = FALSE,
+    use_reg_token = FALSE
+  )
+  flags <- c("dense_act_fn", "is_gated_act", "use_arcsinh", "use_reg_token")
+  # The table covers what the validator pins, so a field it stops checking,
+  # or a new one with no row, fails here as well as below.
+  expect_setequal(names(perturbed), c(names(chronos2_variants()$base), flags))
+  expect_setequal(names(chronos2_variants()$small), names(chronos2_variants()$base))
+
+  # Values no checkpoint could carry are refused too, not only other values.
+  invalid <- list(layer_norm_epsilon = -1e-6, layer_norm_epsilon = "1e-6",
+                  rope_theta = 0, time_encoding_scale = Inf, rope_theta = NA_real_)
+
+  for (variant in c("base", "small")) {
+    # Every field set, as config.json sets them: left to its default, the
+    # time encoding's divisor follows context_length, and would refuse a
+    # changed context_length on its behalf.
+    pinned <- utils::modifyList(chronos2_pinned_config(variant), list(
+      layer_norm_epsilon = 1e-6, rope_theta = 10000, time_encoding_scale = 8192,
+      vocab_size = 2L, reg_token_id = 1L
+    ))
+    expect_invisible(validate_chronos2_config(pinned))
+    cases <- c(perturbed, invalid)
+    for (i in seq_along(cases)) {
+      field <- names(cases)[[i]]
+      config <- pinned
+      config[[field]] <- cases[[i]]
+      label <- paste(variant, field, format(cases[[i]])[[1]])
+      error <- expect_error(validate_chronos2_config(config),
+                            class = "zuk_error_checkpoint", info = label)
+      expect_identical(error$tensor, "config.json", info = label)
+    }
+  }
+})
+
+test_that("the graph reads the validated arithmetic settings", {
+  # A missing epsilon or rotary base falls back to the pinned value rather
+  # than reaching the graph as numeric(0).
+  config <- chronos2_synthetic_config()
+  config$layer_norm_epsilon <- NULL
+  config$rope_theta <- NULL
+  config$chronos_config$time_encoding_scale <- NULL
+  model <- chronos2_synthetic_model(config)
+  expect_identical(model$config$layer_norm_epsilon, 1e-6)
+  expect_identical(model$config$rope_theta, 10000)
+  expect_identical(model$config$time_encoding_scale, 8192)
+  long <- 100 + 0.5 * seq_len(200) + 10 * sin(seq_len(200) * 2 * pi / 24)
+  expect_equal(model$predict_fn(long, 12L, c(0.1, 0.5, 0.9)),
+               chronos2_synthetic_model()$predict_fn(long, 12L, c(0.1, 0.5, 0.9)))
+})
