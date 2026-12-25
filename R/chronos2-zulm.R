@@ -275,9 +275,21 @@ chronos2_zulm_predict_batch <- function(runtime, contexts, horizons, quantile_le
 
   lapply(which(groups$target), function(i) {
     real <- matrix(aperm(block[, , , i, drop = FALSE], c(1, 3, 2, 4)), padded, nq)
-    real <- sinh(real) * stats$scale[[i]] + stats$loc[[i]]
-    real[seq_len(horizons[[i]]), matched, drop = FALSE]
+    real <- sinh(real[seq_len(horizons[[i]]), , drop = FALSE]) * stats$scale[[i]] +
+      stats$loc[[i]]
+    chronos2_repair_crossing(real)[, matched, drop = FALSE]
   })
+}
+
+# Nothing constrains the quantile heads to be monotone, and they cross, most
+# often on intermittent series: the reference returns them as they are, and
+# the engine refuses a crossing forecast as a defect. Sorting each step over
+# the whole trained grid, as the Toto port does, repairs that before the
+# requested levels are taken; a step that does not cross is left as it is. A
+# NaN is kept, last in its step, so the engine's finiteness check sees it.
+# Rows are steps and columns the trained levels.
+chronos2_repair_crossing <- function(real) {
+  t(apply(real, 1L, sort, na.last = TRUE))
 }
 
 chronos2_zulm_runtime <- function(config, weights) {

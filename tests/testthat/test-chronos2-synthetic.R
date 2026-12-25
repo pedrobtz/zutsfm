@@ -113,3 +113,23 @@ test_that("the store's expected shapes agree with an independent account", {
   expect_setequal(names(spec), names(chronos2_weight_map(flat)))
   expect_identical(lapply(spec[names(shapes)], as.integer), shapes)
 })
+
+test_that("crossing quantile heads are repaired before levels are selected", {
+  # Random heads cross on almost every step, as the trained ones do on
+  # intermittent series (#52): the repair must hold for any weights.
+  model <- chronos2_synthetic_model()
+  history <- chronos2_intermittent_history()
+  fc <- forecast(model, history, h = 64L, index = "t", target = "y")
+  three <- unname(as.matrix(attr(fc, "quantiles")))
+  expect_identical(dim(three), c(64L, 3L))
+  expect_true(all(is.finite(three)))
+  expect_true(all(three[, 1] <= three[, 2] & three[, 2] <= three[, 3]))
+
+  # Sorting is over the whole trained grid, then the requested channels are
+  # taken from it: sorting only the three selected would give other values.
+  levels <- model$capabilities$quantile_levels
+  all_levels <- model$predict_fn(history$y, 64L, levels)
+  expect_true(all(apply(all_levels, 1L, function(row) all(diff(row) >= 0))))
+  columns <- zuk_match_quantile_levels(c(0.1, 0.5, 0.9), levels)
+  expect_identical(three, all_levels[, columns])
+})

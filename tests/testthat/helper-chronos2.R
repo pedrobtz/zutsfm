@@ -79,9 +79,15 @@ fixture_groups <- function(fixture) {
   )
 }
 
-expected_matrix <- function(fixture, series) {
-  matrix(unlist(fixture$expected_quantiles[[series]]),
-         nrow = as.integer(fixture$horizon), byrow = TRUE)
+# The fixtures hold the reference's raw quantile heads, which cross on many
+# series (11 of 13 for the base checkpoint, 5 of 13 for the small one). The
+# port sorts each step over the trained grid (#52), so by default a fixture
+# is compared after the same repair; `repaired = FALSE` gives the raw head,
+# for the test that checks the head before the repair.
+expected_matrix <- function(fixture, series, repaired = TRUE) {
+  expected <- matrix(unlist(fixture$expected_quantiles[[series]]),
+                     nrow = as.integer(fixture$horizon), byrow = TRUE)
+  if (repaired) t(apply(expected, 1L, sort)) else expected
 }
 
 predict_fixture <- function(model, fixture, groups = fixture_groups(fixture),
@@ -200,5 +206,13 @@ chronos2_synthetic_model <- function(config = chronos2_synthetic_config(),
   testthat::with_mocked_bindings(
     chronos2_constructor(config, weights),
     validate_chronos2_config = function(config) invisible(config)
+  )
+}
+
+# The intermittent series of #52, on which both checkpoints' heads cross.
+chronos2_intermittent_history <- function() {
+  data.frame(
+    t = 1:26,
+    y = c(0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 1, 1, 0, 1, 1, 0, 0, 0, 0, 0)
   )
 }
