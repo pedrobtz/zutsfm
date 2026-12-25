@@ -23,6 +23,60 @@ test_that("a Date index keeps its class and its observed spacing", {
   expect_identical(as.numeric(diff(weekly)), c(7, 7))
 })
 
+test_that("a Date index of whole months is extended by calendar months", {
+  # A median step in days put a monthly series ending 2022-12-01 at 03-04 and
+  # 04-04 after two steps, so the forecast no longer joined its actuals.
+  monthly <- forecast_index(
+    seq(as.Date("2020-01-01"), by = "month", length.out = 36), h = 4L
+  )
+  expect_s3_class(monthly, "Date")
+  expect_equal(monthly, as.Date(c("2023-01-01", "2023-02-01", "2023-03-01", "2023-04-01")))
+
+  mid_month <- forecast_index(
+    seq(as.Date("2019-06-15"), by = "month", length.out = 25), h = 2L
+  )
+  expect_equal(mid_month, as.Date(c("2021-07-15", "2021-08-15")))
+
+  quarterly <- forecast_index(
+    seq(as.Date("2020-02-10"), by = "quarter", length.out = 12)
+  )
+  expect_equal(quarterly, as.Date(c("2023-02-10", "2023-05-10", "2023-08-10")))
+
+  yearly <- forecast_index(
+    seq(as.Date("2004-03-01"), by = "year", length.out = 20)
+  )
+  # 365 days after 2023-03-01 is 2024-02-29.
+  expect_equal(yearly, as.Date(c("2024-03-01", "2025-03-01", "2026-03-01")))
+})
+
+test_that("a Date index of month ends is extended to month ends", {
+  # seq.Date() from the 31st overflows a short month (31 Jan + 1 month is
+  # 2 March), so month ends are walked as month ends instead.
+  ends <- seq(as.Date("2020-02-01"), by = "month", length.out = 24) - 1
+  expect_equal(
+    forecast_index(ends, h = 4L),
+    as.Date(c("2022-01-31", "2022-02-28", "2022-03-31", "2022-04-30"))
+  )
+  quarter_ends <- seq(as.Date("2020-04-01"), by = "quarter", length.out = 8) - 1
+  expect_equal(
+    forecast_index(quarter_ends, h = 2L),
+    as.Date(c("2022-03-31", "2022-06-30"))
+  )
+})
+
+test_that("a whole-month step that lands on a missing day is refused", {
+  # The 30th of every second month, ending in December: the next step would be
+  # 30 February. Refused rather than rolled into March.
+  idx <- as.Date(c("2020-06-30", "2020-08-30", "2020-10-30", "2020-12-30"))
+  model <- zuk_pretrained("stub")
+  on.exit(zuk_unload("stub"), add = TRUE)
+  expect_error(
+    forecast(model, panel_with_index(idx), h = 2L, index = "when",
+             key = "store", target = "sales"),
+    class = "zuk_error_capability"
+  )
+})
+
 test_that("a POSIXct index keeps its class and time zone", {
   hourly <- forecast_index(as.POSIXct("2020-01-01", tz = "UTC") + (0:35) * 3600)
   expect_s3_class(hourly, "POSIXct")

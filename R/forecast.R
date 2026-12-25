@@ -668,6 +668,10 @@ extend_index <- function(idx, h, call = rlang::caller_env()) {
       call = call
     )
   }
+  months <- date_month_step(idx)
+  if (!is.null(months)) {
+    return(extend_date_months(idx[n], months$k, months$month_end, h, call))
+  }
   step <- if (n >= 2L) stats::median(diff(as.numeric(idx))) else 1
   if (!is.finite(step) || step == 0) step <- 1
   extended <- tryCatch(
@@ -689,4 +693,54 @@ extend_index <- function(idx, h, call = rlang::caller_env()) {
   # `is.object()` guard: seq.Date() and friends hand back classed vectors with
   # integer storage, and as.integer() would strip the class straight back off.
   if (is.integer(idx) && !is.object(idx)) as.integer(round(extended)) else extended
+}
+# A Date index spaced in whole calendar months: every observation on one day of
+# the month, or every one on the last day of its month, with a typical step of
+# a whole number of months. A month, a quarter and a year are not a fixed
+# number of days, so a median step in days drifts off the calendar within a few
+# steps. Returns `NULL` for any other spacing, which keeps the day step.
+date_month_step <- function(idx) {
+  if (!inherits(idx, "Date") || length(idx) < 2L || anyNA(idx)) {
+    return(NULL)
+  }
+  parts <- as.POSIXlt(idx)
+  month_end <- all(as.POSIXlt(idx + 1)$mday == 1L)
+  if (!month_end && length(unique(parts$mday)) != 1L) {
+    return(NULL)
+  }
+  k <- stats::median(diff(parts$year * 12L + parts$mon))
+  if (!is.finite(k) || k < 1 || k != floor(k)) {
+    return(NULL)
+  }
+  list(k = as.integer(k), month_end = month_end)
+}
+
+# Walk `h` steps of `k` calendar months from `last`. Month ends stay month
+# ends; any other day stays that day, and a step that would land on a day the
+# month lacks (30 February) is refused rather than rolled into the next month,
+# which is what seq.Date() does.
+extend_date_months <- function(last, k, month_end, h, call = rlang::caller_env()) {
+  if (month_end) {
+    parts <- as.POSIXlt(last)
+    following <- parts$year * 12L + parts$mon + k * seq_len(h) + 1L
+    firsts <- as.Date(sprintf("%04d-%02d-01", following %/% 12L + 1900L,
+                              following %% 12L + 1L))
+    return(firsts - 1)
+  }
+  extended <- seq(last, by = paste(k, "months"), length.out = h + 1L)[-1L]
+  day <- as.POSIXlt(last)$mday
+  if (any(as.POSIXlt(extended)$mday != day)) {
+    zuk_abort_capability(
+      c(
+        "Cannot extend a monthly {.cls Date} index on day {day} by {h} step{?s} of {k} month{?s}.",
+        "x" = "A step lands on a day its month does not have.",
+        "i" = "Index the series by month (for example {.fn tsibble::yearmonth}), or by a day every month has."
+      ),
+      capability = "index_type",
+      requested = format(last),
+      supported = "a calendar day every forecast month has",
+      call = call
+    )
+  }
+  extended
 }
