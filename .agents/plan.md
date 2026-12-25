@@ -96,11 +96,11 @@ input shape and run without gradients.
 `"cpu"` resolve to the CPU, and any other request, a GPU included, raises a
 recoverable `zuk_error_device` before any download.
 
-Stage 6 adds a contract-v2 structured input for grouped targets and aligned
-past/future covariates. Its exact R shape must be frozen in this plan,
-`consumer-api.md`, and the public architecture documentation before the
-Chronos-2 implementation begins. The extension must leave contract-v1 model
-handles and univariate `forecast()` calls source-compatible.
+Stage 6 added a contract-v2 structured input for grouped targets and aligned
+past/future covariates, frozen in [`contract-v2.md`](./contract-v2.md) and in
+the public architecture documentation before the Chronos-2 implementation
+began. It leaves contract-v1 model handles and univariate `forecast()` calls
+source-compatible.
 
 Every engine error inherits from `zuk_error` and exactly one policy family:
 `zuk_error_recoverable`, `zuk_error_external`, or `zuk_error_internal`.
@@ -213,5 +213,5 @@ silent repeated inference, interrupt cleanup, and
 - New backtesting, selection, metric, ensemble, reconciliation, or conformal
   frameworks.
 - Hard dependencies on fabletools, parsnip, modeltime, or `tsai`.
-- CRAN acceptance as a condition for the first GitHub tag; CRAN-quality checks
-  are still required.
+- CRAN acceptance as a condition for the first release, which goes to
+  r-universe from `main`; CRAN-quality checks are still required.

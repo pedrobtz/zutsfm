@@ -11,11 +11,12 @@ vignette: >
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>", eval = FALSE)
 ```
 
-TimesFM 2.5 is the first architecture `zutsfm` runs natively: the checkpoint is
+TimesFM 2.5 was the first architecture `zutsfm` ran natively: the checkpoint is
 loaded into [zulm](https://github.com/pedrobtz/zulm), the portfolio's tensor
 runtime, on the CPU, and no Python runs at inference time. This
 vignette walks the whole public surface on one panel, from discovery to
-forecast.
+forecast. For the other two supported architectures, Toto 2.0 and Chronos-2,
+see `vignette("model-usage")`.
 
 Chunks are not evaluated when the vignette is built — that would download a
 925 MB checkpoint during `R CMD check` — but every output below was produced by
