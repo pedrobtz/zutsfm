@@ -1,5 +1,7 @@
 # `zutsfm` design
 
+Every model runs on the zulm tensor runtime, CPU only.
+
 This file is an index. zutsfm predates the portfolio's single
 `.agents/design.md`, and its design lives in the documents below. Edit
 them, not this file.

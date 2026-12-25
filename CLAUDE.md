@@ -17,14 +17,15 @@ sessions do not load the plugin and run without them.
 ## What this is
 
 zutsfm runs open time-series foundation models natively in R. It downloads
-pinned checkpoints from the Hugging Face Hub, builds the network in R, and
-returns quantile forecasts through one framework-neutral engine. Plain R,
-fabletools (`TSFM()`, `as_fable()`) and parsnip (`zuk_reg()`) are adapters
-over that engine. The motivating downstream consumer is `tsai`, but zutsfm
-never depends on it, selects models or implements fallback policy. Python is
-never a runtime dependency. It is used only offline, to generate parity
-fixtures (`.agents/generate-*-reference.py`). Exported functions carry the
-`zuk_` prefix from the package's earlier name, zukzeit.
+pinned checkpoints from the Hugging Face Hub, builds the network on the zulm
+tensor runtime (CPU only), and returns quantile forecasts through one
+framework-neutral engine. Plain R, fabletools (`TSFM()`, `as_fable()`) and
+parsnip (`zuk_reg()`) are adapters over that engine. The motivating downstream
+consumer is `tsai`, but zutsfm never depends on it, selects models or
+implements fallback policy. Python is never a runtime dependency. It is used
+only offline, to generate parity fixtures (`.agents/generate-*-reference.py`).
+Exported functions carry the `zuk_` prefix from the package's earlier name,
+zukzeit.
 
 The design is [`.agents/plan.md`](.agents/plan.md) (architecture and public
 contract) plus [`.agents/consumer-api.md`](.agents/consumer-api.md) (the
@@ -35,40 +36,35 @@ gates. These documents outrank this file. Its wider context is
 
 ## Current state
 
-Verified 2026-12-25 on `main`. TimesFM 2.5, Toto 2.0 4M and Chronos-2 run on R
-`torch`, and each passes conformance and pinned CPU parity. The TTM scaffold
-is registered, but its forward pass aborts and it is outside 0.1.0. Stages 0
-to 5 are closed. Stage 6 (#11) is open, because no parity fixture covers
-Chronos-2 multivariate or past-only-covariate input. Stage 7 (#12), release
-hardening, remains.
-
-The runtime is moving from `torch` to zulm (Stages 8 to 11, #19 to #22). The
-branch `zulm-runtime` holds the Toto port. That move is the maintainer's
-decision. Do not start it from here.
+Verified 2026-12-25 on `main`. TimesFM 2.5, Toto 2.0 4M and both Chronos-2
+checkpoints run on zulm, CPU only, and each passes conformance and pinned
+parity. R `torch`, LibTorch and `safetensors` are not dependencies, and a GPU
+`device` request fails with `zuk_error_device`. The TTM scaffold is
+registered, but its forward pass aborts and it is outside 0.1.0. Stages 0 to 6
+and 8 to 11 are complete. Stage 7 (#12), release hardening, remains.
 
 ## Versions and dependents
 
 The current version's parent issue is #4, for `v0.1.0`. No package depends on
-zutsfm yet. Its sibling dependencies are zulm and zurand, through `Remotes`.
-They are on the `zulm-runtime` branch (Stage 8), not yet on `main`.
+zutsfm yet. It imports zulm, and `Remotes` names zulm and zurand until both are
+on CRAN.
 
 ## Commands
 
 Beyond the shared commands:
 
 ```sh
-# Real-checkpoint tests: name the architectures, or "true" for all three.
+# Real-checkpoint tests: name the architectures, or "true" for all of them.
 ZUK_RUN_CHECKPOINT_TEST=toto2 Rscript -e 'testthat::test_local(".")'  # 16 MB
-ZUK_RUN_CHECKPOINT_TEST=true  Rscript -e 'testthat::test_local(".")'  # ~1.4 GB
+ZUK_RUN_CHECKPOINT_TEST=true  Rscript -e 'testthat::test_local(".")'  # ~1.5 GB
 
 # Release-oriented check of the built tarball.
 R CMD build --no-build-vignettes .
 R CMD check --as-cran zutsfm_*.tar.gz
 ```
 
-Tests that touch a tensor need the LibTorch runtime as well as the torch
-package: `Rscript -e 'torch::install_torch()'`. The daily loop is the plain
-suite. The checkpoint tiers are occasional, and CI runs them (see below).
+The daily loop is the plain suite. The checkpoint tiers are occasional, and CI
+runs them (see below).
 
 ## Architecture
 
@@ -83,9 +79,11 @@ suite. The checkpoint tiers are occasional, and CI runs them (see below).
   [`.agents/contract-v2.md`](.agents/contract-v2.md)), the
   `zuk_check_architecture()` harness, and the pre-flight checks.
 - `R/batching.R` holds validation, truncation, batching and device
-  resolution. `R/forecast.R` builds the `zuk_forecast` object.
+  resolution (CPU only). `R/forecast.R` builds the `zuk_forecast` object.
 - Each architecture is `R/arch-<name>.R` (config and capabilities) plus
-  `<name>-module.R`, `<name>-state.R` (weight map) and `<name>-inference.R`.
+  `<name>-zulm.R` (the graph) and `<name>-state.R` (state layout and helpers).
+  TimesFM's preprocessing and forecast transforms are in
+  `R/timesfm-inference.R`.
 - `R/fable.R`, `R/fit.R` and `R/parsnip.R` are the adapters.
 
 ## Invariants that are easy to break
@@ -117,33 +115,32 @@ suite. The checkpoint tiers are occasional, and CI runs them (see below).
 - **Parity tests:** `test-parity-<architecture>.R` replays the fixtures
   against the real checkpoint, gated by `ZUK_RUN_CHECKPOINT_TEST`.
 - **Helpers:**
-  - `helper-torch.R`: `skip_if_no_torch()` checks for LibTorch, not just the
-    torch package.
   - `helper-checkpoint.R`: the per-architecture checkpoint gate.
   - `helper-close.R`: float32 closeness as `atol + rtol * |expected|`.
   - `helper-timesfm.R` and `helper-toto.R`: synthetic-weight models for
-    structural invariants with no download. Chronos-2 has no such helper yet.
-- **Tiers:** the fixtures README counts 612 tests by default, 655 with
-  `toto2`, and 787 with `true`.
+    structural invariants with no download. Chronos-2 has none yet (#31):
+    `helper-chronos2.R` serves its checkpoint tests.
+- **Tiers:** the fixtures README counts 744 tests by default, 788 with
+  `toto2`, and 1080 with `true`.
 
 ## Continuous integration
 
-- `R-CMD-check.yaml` calls r-actions `r-cmd-check.yml` with `profile: auto`.
-  It runs weekly on Sunday at 15:41 UTC. No leg installs LibTorch, which is
-  the proof that the suite skips cleanly the way CRAN will run it. Its
-  `pre-install`, `.github/ci-binaries.R`, gives the R-devel Linux legs their
-  dependencies as cran.r-universe.dev binaries. clang23's flang cannot build
-  quadprog from source.
-- `coverage.yaml` calls `coverage.yml`. Tests that need LibTorch skip there.
+- `R-CMD-check.yaml` calls r-actions `r-cmd-check.yml` with `profile: auto`,
+  on pull requests, weekly on Sunday at 15:41 UTC and on dispatch. It runs the
+  whole suite but the checkpoint-gated tests. Its `pre-install`,
+  `.github/ci-binaries.R`, gives the R-devel Linux legs their dependencies as
+  cran.r-universe.dev binaries. clang23's flang cannot build quadprog from
+  source.
+- `coverage.yaml` calls `coverage.yml`.
 - `pkgdown.yaml` calls `pkgdown.yml`.
 - `assurance.yaml` calls `assurance.yml` with `ungated-jobs: fail`. It holds
   [`.agents/assurance.md`](.agents/assurance.md) to the standard.
 - `models.yaml` is the package's own workflow, gated through `changes.yml`. It
-  exists because r-actions cannot install LibTorch after the dependencies or
-  cache checkpoints. It runs three jobs:
-  - `libtorch`: R CMD check with LibTorch.
-  - `parity-small`: Toto parity on every gated pull request.
-  - `parity`: all three checkpoints, full profile only (weekly, dispatch or
-    `full-ci`).
+  exists because r-actions cannot cache checkpoints. No job installs `torch`.
+  Its parity jobs are:
+  - `parity-small`: Toto parity on Linux, on every gated run.
+  - `parity`: every checkpoint on macOS, Windows and Linux (release and
+    oldrel-1), full profile only (weekly, dispatch or `full-ci`). It asserts
+    that `torch` is neither installed nor loaded.
 - `.github/dependabot.yml` ignores pip in `/.agents`, because the fixture
   generators' environment is frozen on purpose.
