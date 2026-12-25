@@ -127,6 +127,17 @@ chronos2_constructor <- function(config, weights = NULL) {
   # describes the checkpoint.
   if (!is.null(config$chronos_config)) {
     nested <- config$chronos_config
+    # A JSON object parses to a named list; anything else is a malformed file.
+    if (!is.list(nested) || is.data.frame(nested) ||
+        (length(nested) && (is.null(names(nested)) || !all(nzchar(names(nested)))))) {
+      zuk_abort_checkpoint(
+        "Chronos-2 config field {.val chronos_config} must be a JSON object.",
+        model_id = config$model_id %||% NA_character_,
+        revision = config$revision %||% NA_character_,
+        tensor = "config.json", expected = "a JSON object",
+        actual = class(nested)
+      )
+    }
     config$chronos_config <- NULL
     config <- utils::modifyList(config, nested)
   }

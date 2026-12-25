@@ -173,3 +173,17 @@ test_that("the handle keeps no copy of the double-precision weights", {
     expect_null(environment(fn)$weights)
   }
 })
+
+test_that("a chronos_config that is not a JSON object is a checkpoint error", {
+  # As config.json would parse them: a string, a number, an array, and an
+  # array of objects (#61). Each failed in modifyList() before.
+  config <- chronos2_synthetic_config()
+  weights <- chronos2_synthetic_weights(config)
+  for (value in list("str", 3, c(1, 2), data.frame(a = 1))) {
+    bad <- config
+    bad$chronos_config <- value
+    error <- expect_error(chronos2_constructor(bad, weights),
+                          class = "zuk_error_checkpoint", info = class(value)[[1]])
+    expect_identical(error$tensor, "config.json")
+  }
+})
