@@ -199,6 +199,22 @@ zuk_load_state_dict <- function(path, record, config = NULL) {
       actual = names(state)
     )
   }
+  # Every architecture computes in doubles. zulm returns integer storage for
+  # an I32 tensor, and a header flipped from F32 to I32 keeps the file size,
+  # so the size check cannot see it; the tensor would load and be read as
+  # integers (#68).
+  storage <- vapply(state, typeof, character(1))
+  if (!all(storage == "double")) {
+    bad <- names(state)[storage != "double"][[1]]
+    zuk_abort_checkpoint(
+      "Checkpoint tensor {.val {bad}} is not stored as floating point.",
+      model_id = record$model_id %||% NA_character_,
+      revision = record$revision %||% NA_character_,
+      tensor = bad,
+      expected = "double",
+      actual = storage[[bad]]
+    )
+  }
   state
 }
 

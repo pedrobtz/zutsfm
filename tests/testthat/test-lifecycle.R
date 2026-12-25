@@ -276,3 +276,59 @@ test_that("a failed parsnip registration warns with its error as data", {
     expect_not_evaluated()
   }
 })
+
+test_that("a manifest file missing after download is a download error naming it", {
+  dir <- withr::local_tempdir()
+  weight <- file.path(dir, "model.safetensors")
+  writeBin(as.raw(seq_len(64) %% 256), weight)
+  paths <- c(config.json = file.path(dir, "config.json"), model.safetensors = weight)
+  record <- list(model_id = "fixture/model", revision = "abc", size_bytes = 64)
+
+  error <- expect_error(validate_downloaded_manifest(record, paths),
+                        class = "zuk_error_download")
+  expect_identical(error$file, "config.json")
+  expect_identical(error$model_id, "fixture/model")
+})
+
+test_that("a config.json that is not JSON is a checkpoint error", {
+  record <- cache_test_record("fixture/a")
+  config <- withr::local_tempfile(fileext = ".json")
+  writeLines("{not json", config)
+  error <- expect_error(
+    zuk_resolve_config("fixture/a", record$revision,
+                       paths = c(config.json = config), record = record),
+    class = "zuk_error_checkpoint"
+  )
+  expect_identical(error$tensor, "config.json")
+  expect_identical(error$model_id, "fixture/a")
+})
+
+test_that("a state dict that is empty or unnamed is a checkpoint error", {
+  path <- withr::local_tempfile(fileext = ".safetensors")
+  zuk_test_safetensors(path)
+  record <- cache_test_record("fixture/a")
+  for (state in list(list(), list(1, 2), stats::setNames(list(1, 2), c("w", "w")))) {
+    local_mocked_bindings(zl_safetensors_read = function(path) state, .package = "zulm")
+    error <- expect_error(zuk_load_state_dict(path, record, list()),
+                          class = "zuk_error_checkpoint")
+    expect_identical(error$tensor, "model.safetensors")
+  }
+})
+
+test_that("a tensor not stored as doubles is refused by name", {
+  # zulm returns integer storage for an I32 tensor; a header flipped from F32
+  # keeps the file size, so only its storage type gives it away (#68).
+  path <- withr::local_tempfile(fileext = ".safetensors")
+  zuk_test_safetensors(path)
+  record <- cache_test_record("fixture/a")
+  for (bad in list(1:3, c(TRUE, FALSE), array(1:4, c(2L, 2L)))) {
+    local_mocked_bindings(
+      zl_safetensors_read = function(path) list(weight = c(0.5, 1), bias = bad),
+      .package = "zulm"
+    )
+    error <- expect_error(zuk_load_state_dict(path, record, list()),
+                          class = "zuk_error_checkpoint")
+    expect_identical(error$tensor, "bias")
+    expect_s3_class(error, "zuk_error_internal")
+  }
+})
