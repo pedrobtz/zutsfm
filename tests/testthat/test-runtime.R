@@ -1,11 +1,12 @@
 # The per-architecture runtime switch (R/runtime.R): which ports run on
-# zulm, the device a zulm port resolves to, and the loader that reads a
-# zulm port's weights without torch. None of it needs a checkpoint.
+# zulm (every native one, since Stage 10), the device a zulm port resolves
+# to, and the loader that reads a zulm port's weights without torch. None
+# of it needs a checkpoint.
 
-test_that("Toto and Chronos-2 run on zulm and TimesFM on torch until it moves", {
+test_that("every native port runs on zulm", {
   expect_identical(zuk_arch_runtime("toto2"), "zulm")
   expect_identical(zuk_arch_runtime("chronos2"), "zulm")
-  expect_identical(zuk_arch_runtime("timesfm"), "torch")
+  expect_identical(zuk_arch_runtime("timesfm"), "zulm")
   expect_identical(zuk_arch_runtime(NULL), "torch")
   # Every zulm architecture is a registered one, so the switch cannot name
   # a port that does not exist.

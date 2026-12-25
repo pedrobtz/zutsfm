@@ -2,9 +2,8 @@
 # pinned checkpoint rather than the stub.
 #
 # Opt-in. These need the 925 MB checkpoint in the hfhub cache; the deterministic
-# suite proves the same paths against the stub. Handles are pinned to CPU: the
-# default "auto" resolves to CUDA or MPS on an accelerator host, and this gate is
-# about the documented portable baseline.
+# suite proves the same paths against the stub. Handles are pinned to the CPU,
+# the only device zulm runs on.
 
 test_that("journey 1: plain-R panel forecasting from a data frame", {
   record <- skip_unless_timesfm_checkpoint()
@@ -128,32 +127,22 @@ test_that("forecasts are antisymmetric under sign flip", {
   expect_true(any(q < 0) || any(flipped < 0))
 })
 
-test_that("accelerator inference agrees with the CPU baseline", {
+test_that("an accelerator request runs on the CPU, with a warning", {
   record <- skip_unless_timesfm_checkpoint()
-  device <- if (isTRUE(tryCatch(torch::backends_mps_is_available(),
-                               error = function(e) FALSE))) {
-    "mps"
-  } else if (isTRUE(tryCatch(torch::cuda_is_available(),
-                             error = function(e) FALSE))) {
-    "cuda"
-  } else {
-    NA_character_
-  }
-  skip_if(is.na(device), "No accelerator available on this host.")
-
   set.seed(12L)
   context <- as.numeric(100 + cumsum(stats::rnorm(96)))
   levels <- c(0.1, 0.5, 0.9)
 
+  # TimesFM runs on zulm, which has no GPU backend yet, so an accelerator
+  # resolves to the CPU (R/runtime.R) and the forecast is the CPU's.
   cpu <- zuk_pretrained(record$model_id, revision = record$revision,
-                         device = "cpu")$predict_fn(context, 12L, levels)
-  accel <- zuk_pretrained(record$model_id, revision = record$revision,
-                           device = device)$predict_fn(context, 12L, levels)
-
-  expect_true(all(is.finite(accel)))
-  # Deliberately looser than the CPU fixture budget: cross-device reassociation
-  # runs to a few tens of ulps, above PyTorch's float32 rtol default.
-  expect_close_f32(accel, cpu, atol = 1e-3, rtol = 1e-5)
+                        device = "cpu")$predict_fn(context, 12L, levels)
+  expect_warning(
+    model <- zuk_pretrained(record$model_id, revision = record$revision, device = "cuda"),
+    "falling back"
+  )
+  expect_identical(model$device, "cpu")
+  expect_identical(model$predict_fn(context, 12L, levels), cpu)
 })
 
 test_that("the composed and batched routes agree on one series", {

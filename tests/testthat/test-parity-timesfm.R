@@ -1,11 +1,12 @@
-# Numerical-parity harness for the native TimesFM port (roadmap Stage 2 exit
-# gate). Identical in spirit to test-parity-ttm.R: fixed inputs vs. the
-# reference implementation's outputs, committed as data so CI needs neither
-# Python nor the Hub. Skips until the numerical port lands and fixtures exist.
+# Numerical-parity harness for the native TimesFM port, on zulm since Stage
+# 10: fixed inputs against the reference implementation's outputs, committed
+# as data so CI needs neither Python nor LibTorch. Two fixtures run past one
+# 128-value block, so they replay the autoregressive decode through the
+# key-value cache; see fixtures/README.md for why their reference ran in
+# float64.
 
 test_that("native TimesFM matches the reference on golden fixtures", {
   skip_unless_checkpoint("timesfm")
-  skip_if_not_installed("torch")
   skip_if_not_installed("jsonlite")
   dir <- testthat::test_path("fixtures", "timesfm")
   skip_if_not(dir.exists(dir) && length(list.files(dir, pattern = "\\.json$")) > 0,
@@ -16,24 +17,16 @@ test_that("native TimesFM matches the reference on golden fixtures", {
     "TimesFM fixtures exist, but native inference has not passed the support gates."
   )
 
-  # The fixtures are CPU reference outputs, so pin the handle to CPU rather than
-  # inheriting the host's device resolution: on a CUDA or MPS machine the
-  # default "auto" loads elsewhere and this gate cannot run.
+  # The fixtures are CPU reference outputs, and zulm runs on the CPU only.
   model <- zuk_pretrained(
     "google/timesfm-2.5-200m-pytorch",
     revision = record$revision,
     device = "cpu"
   )
 
-  # Thread count is deliberately not pinned here. LibTorch's native parallel
-  # backend refuses to change intraop threads once parallel work has started or
-  # after one set_num_threads call, so setting it mid-suite is a one-way door
-  # that warns on restore. Export OMP_NUM_THREADS=1 before starting R if you want
-  # single-threaded reduction. It is not needed for correctness: repeated
-  # inference is asserted bit-identical below under default threading, and
-  # cross-build variation is what the atol/rtol budget covers.
-
   files <- list.files(dir, pattern = "\\.json$", full.names = TRUE)
+  # Every fixture, the two decoding ones included, must be replayed.
+  expect_gte(length(files), 7L)
   for (f in files) {
     fx <- jsonlite::fromJSON(f, simplifyVector = FALSE)
     contexts <- lapply(fx$context_files, function(file) {
@@ -114,6 +107,14 @@ test_that("real TimesFM is conforming, deterministic, and silent", {
     list(context, context), c(6L, 512L), c(0.1, 0.5, 0.9), "cpu"
   )
   expect_close_f32(mixed[[1]], solo[[1]])
+  # The same through the decode, for a series with whole patches of padding:
+  # the case no fixture can pin, since the reference returns NaN for it. Its
+  # 20 values sit beside 96, so 76 of its positions are padding.
+  short <- context[77:96]
+  padded <- model$predict_batch_fn(list(context, short), c(200L, 200L), c(0.1, 0.5, 0.9), "cpu")
+  alone <- model$predict_fn(short, 200L, c(0.1, 0.5, 0.9))
+  expect_true(all(is.finite(padded[[2]])))
+  expect_close_f32(padded[[2]], alone)
   report <- zuk_check_architecture(
     function(config, weights) model,
     context = context,

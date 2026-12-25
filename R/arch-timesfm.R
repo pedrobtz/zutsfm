@@ -1,5 +1,5 @@
 # Portions derived from TimesFM, Copyright 2025 Google LLC.
-# Translated and modified for R/torch by the zutsfm authors.
+# Translated and modified for R/zulm by the zutsfm authors.
 # Licensed under Apache-2.0; see inst/COPYRIGHTS and
 # inst/LICENSES/Apache-2.0.txt.
 
@@ -94,47 +94,8 @@ timesfm_capabilities <- function(config) {
   )
 }
 
-# Checkpoint and R module paths intentionally match. Keeping the map explicit
-# makes unsupported checkpoint variants diagnosable before tensor assignment.
-timesfm_weight_map <- function(config) {
-  expected <- timesfm_expected_state_spec(config)
-  stats::setNames(names(expected), names(expected))
-}
-
-timesfm_load_module_weights <- function(module, weights, config) {
-  if (!is.list(weights) || is.null(names(weights))) {
-    zuk_abort_checkpoint(
-      "TimesFM requires a complete named state dict.",
-      model_id = config$model_id %||% NA_character_,
-      revision = config$revision %||% NA_character_,
-      expected = names(timesfm_weight_map(config)),
-      actual = names(weights)
-    )
-  }
-  map <- timesfm_weight_map(config)
-  missing <- setdiff(names(map), names(weights))
-  unexpected <- setdiff(names(weights), names(map))
-  module_names <- names(module$state_dict())
-  if (length(missing) || length(unexpected) ||
-      !setequal(unname(map), module_names)) {
-    zuk_abort_checkpoint(
-      "TimesFM checkpoint tensors do not map exactly onto the native module.",
-      model_id = config$model_id %||% NA_character_,
-      revision = config$revision %||% NA_character_,
-      expected = module_names,
-      actual = names(weights)
-    )
-  }
-  mapped <- weights[names(map)]
-  names(mapped) <- unname(map)
-  # The module is created with meta-device placeholders, so assignment adopts
-  # the safetensors storage rather than allocating and retaining a second copy.
-  module$load_state_dict(mapped, .refer_to_state_dict = TRUE)
-  invisible(module)
-}
-
 timesfm_constructor <- function(config, weights = NULL) {
-  zuk_require_namespace("torch", reason = "It is needed for native TimesFM inference.")
+  zuk_require_namespace("zulm", reason = "It is the tensor runtime for native TimesFM inference.")
   validate_timesfm_config(config)
   if (is.null(weights)) {
     zuk_abort_checkpoint(
@@ -145,31 +106,29 @@ timesfm_constructor <- function(config, weights = NULL) {
       actual = NULL
     )
   }
-  module <- timesfm_module(config)
-  timesfm_load_module_weights(module, weights, config)
-  device <- config$device %||% "cpu"
-  module$to(device = torch::torch_device(device))
-  module$eval()
+  runtime <- timesfm_zulm_runtime(config, weights)
+  # The store holds f32 copies; the double arrays are not needed again, and
+  # the closures below would otherwise keep all 1.85 GB of them alive.
+  weights <- NULL
+  # zulm is CPU-only, and zuk_pretrained() resolves a zulm port's device to
+  # the CPU (R/runtime.R), so the handle records the device it runs on.
+  device <- "cpu"
+  config$device <- device
   caps <- timesfm_capabilities(config)
 
-  # Default to the handle's own device. Writing `device = device` here would be
-  # a recursive default argument reference: omitting the argument raises an
-  # opaque promise error instead of using the device the module was loaded onto.
   predict_batch <- function(contexts, horizons, quantile_levels,
                             device = config$device) {
     if (!identical(as.character(device), as.character(config$device))) {
       zuk_abort_device(
         c(
           "Inference device {.val {device}} differs from the loaded TimesFM handle.",
-          "i" = "Load a separate handle with {.code zuk_pretrained(..., device = {device})}."
+          "i" = "TimesFM runs on zulm, which is CPU-only: use {.val cpu}."
         ),
         requested_device = device,
         resolved_device = config$device
       )
     }
-    timesfm_predict_batch(
-      module, contexts, horizons, quantile_levels, config, device
-    )
+    timesfm_predict_batch(runtime, contexts, horizons, quantile_levels, config)
   }
   predict_one <- function(context, h, quantile_levels) {
     predict_batch(list(context), as.integer(h), quantile_levels, device)[[1]]
@@ -184,6 +143,6 @@ timesfm_constructor <- function(config, weights = NULL) {
     model_id = config$model_id %||% NA_character_,
     revision = config$revision %||% NA_character_,
     device = device,
-    params = module
+    params = runtime$store
   )
 }

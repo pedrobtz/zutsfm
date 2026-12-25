@@ -1,9 +1,10 @@
 # Portions derived from TimesFM, Copyright 2025 Google LLC.
-# Translated and modified for R/torch by the zutsfm authors.
+# Translated and modified for R by the zutsfm authors.
 # Licensed under Apache-2.0; see inst/COPYRIGHTS and
 # inst/LICENSES/Apache-2.0.txt.
 
-# TimesFM preprocessing, autoregressive decoding, and forecast transforms.
+# TimesFM preprocessing and forecast transforms, on R doubles (zulm D39).
+# The network and its decode loop are in R/timesfm-zulm.R.
 
 timesfm_round_up <- function(value, multiple) {
   as.integer(ceiling(value / multiple) * multiple)
@@ -35,179 +36,91 @@ timesfm_usable_context <- function(horizon, config) {
   limit - timesfm_round_up(horizon, point_horizon)
 }
 
-timesfm_update_running_stats <- function(n, mu, sigma, x, mask) {
-  legitimate <- torch::torch_logical_not(mask)
-  inc_n <- legitimate$to(dtype = x$dtype)$sum(dim = -1)
-  inc_n_safe <- torch::torch_where(inc_n == 0, torch::torch_ones_like(inc_n), inc_n)
-  inc_mu <- (x * legitimate)$sum(dim = -1) / inc_n_safe
-  inc_mu <- torch::torch_where(inc_n == 0, torch::torch_zeros_like(inc_mu), inc_mu)
-  inc_var <- (torch::torch_square(x - inc_mu$unsqueeze(-1)) * legitimate)$sum(dim = -1) /
-    inc_n_safe
-  inc_var <- torch::torch_where(inc_n == 0, torch::torch_zeros_like(inc_var), inc_var)
-  inc_sigma <- torch::torch_sqrt(inc_var)
-  new_n <- n + inc_n
-  new_n_safe <- torch::torch_where(new_n == 0, torch::torch_ones_like(new_n), new_n)
-  new_mu <- (n * mu + inc_n * inc_mu) / new_n_safe
-  new_mu <- torch::torch_where(new_n == 0, torch::torch_zeros_like(new_mu), new_mu)
-  new_var <- (
-    n * torch::torch_square(sigma) +
-      inc_n * torch::torch_square(inc_sigma) +
-      n * torch::torch_square(mu - new_mu) +
-      inc_n * torch::torch_square(inc_mu - new_mu)
-  ) / new_n_safe
-  new_var <- torch::torch_where(new_n == 0, torch::torch_zeros_like(new_var), new_var)
-  list(n = new_n, mu = new_mu, sigma = torch::torch_sqrt(torch::torch_clamp(new_var, min = 0)))
-}
-
-timesfm_revin <- function(x, mu, sigma, reverse = FALSE) {
-  while (length(mu$shape) < length(x$shape)) {
-    mu <- mu$unsqueeze(-1)
-    sigma <- sigma$unsqueeze(-1)
+# `update_running_stats` of the reference, patch by patch. Rows are series;
+# `start` continues the statistics where an earlier call left them.
+timesfm_running_stats <- function(values, observed, patch, start = NULL) {
+  b <- nrow(values)
+  k <- ncol(values) %/% patch
+  n <- start$n %||% numeric(b)
+  mu <- start$mu %||% numeric(b)
+  sigma <- start$sigma %||% numeric(b)
+  patch_mu <- matrix(0, b, k)
+  patch_sigma <- matrix(0, b, k)
+  for (j in seq_len(k)) {
+    cols <- (j - 1L) * patch + seq_len(patch)
+    x <- values[, cols, drop = FALSE]
+    keep <- observed[, cols, drop = FALSE] * 1
+    inc_n <- rowSums(keep)
+    inc_safe <- ifelse(inc_n == 0, 1, inc_n)
+    inc_mu <- ifelse(inc_n == 0, 0, rowSums(x * keep) / inc_safe)
+    inc_var <- ifelse(inc_n == 0, 0, rowSums((x - inc_mu)^2 * keep) / inc_safe)
+    new_n <- n + inc_n
+    new_safe <- ifelse(new_n == 0, 1, new_n)
+    new_mu <- ifelse(new_n == 0, 0, (n * mu + inc_mu * inc_n) / new_safe)
+    new_var <- (n * sigma^2 + inc_n * inc_var + n * (mu - new_mu)^2 +
+                  inc_n * (inc_mu - new_mu)^2) / new_safe
+    new_var <- ifelse(new_n == 0, 0, new_var)
+    n <- new_n
+    mu <- new_mu
+    sigma <- sqrt(pmax(new_var, 0))
+    patch_mu[, j] <- mu
+    patch_sigma[, j] <- sigma
   }
-  if (isTRUE(reverse)) {
-    x * sigma + mu
-  } else {
-    (x - mu) / torch::torch_where(
-      sigma < 1e-6, torch::torch_ones_like(sigma), sigma
-    )
-  }
+  list(n = n, mu = mu, sigma = sigma, patch_mu = patch_mu, patch_sigma = patch_sigma)
 }
 
-timesfm_running_patch_stats <- function(patches, masks, initial = NULL) {
-  batch <- patches$shape[[1]]
-  if (is.null(initial)) {
-    n <- torch::torch_zeros(batch, dtype = patches$dtype, device = patches$device)
-    mu <- torch::torch_zeros_like(n)
-    sigma <- torch::torch_zeros_like(n)
-  } else {
-    n <- initial$n
-    mu <- initial$mu
-    sigma <- initial$sigma
-  }
-  mus <- vector("list", patches$shape[[2]])
-  sigmas <- vector("list", patches$shape[[2]])
-  for (i in seq_len(patches$shape[[2]])) {
-    state <- timesfm_update_running_stats(n, mu, sigma, patches[, i, ], masks[, i, ])
-    n <- state$n
-    mu <- state$mu
-    sigma <- state$sigma
-    mus[[i]] <- mu
-    sigmas[[i]] <- sigma
-  }
-  list(
-    n = n,
-    mu = mu,
-    sigma = sigma,
-    patch_mu = torch::torch_stack(mus, dim = 2L),
-    patch_sigma = torch::torch_stack(sigmas, dim = 2L)
-  )
+# The reference's revin, forward: each value by its patch's statistics, with a
+# near-zero spread replaced by 1. Its inverse is `y * sigma + mu`.
+timesfm_revin <- function(values, stats, patch) {
+  spread <- ifelse(stats$patch_sigma < 1e-6, 1, stats$patch_sigma)
+  expand <- function(m) m[, rep(seq_len(ncol(m)), each = patch), drop = FALSE]
+  (values - expand(stats$patch_mu)) / expand(spread)
 }
 
-timesfm_decode <- function(module, horizon, inputs, masks, config,
-                           layout = timesfm_channel_layout(config)) {
-  patch <- as.integer(config$patch_length)
-  point_horizon <- as.integer(config$horizon_length)
-  quantile_horizon <- as.integer(config$quantile_horizon_length)
-  outputs <- layout$outputs
-  batch <- inputs$shape[[1]]
-  decode_steps <- (as.integer(horizon) - 1L) %/% point_horizon
-  patched_inputs <- inputs$reshape(c(batch, -1L, patch))
-  patched_masks <- masks$reshape(c(batch, -1L, patch))
-  stats <- timesfm_running_patch_stats(patched_inputs, patched_masks)
-  normed <- timesfm_revin(
-    patched_inputs, stats$patch_mu, stats$patch_sigma, reverse = FALSE
-  )
-  normed <- torch::torch_where(patched_masks, torch::torch_zeros_like(normed), normed)
-  forward <- module(normed, patched_masks)
-  point <- timesfm_revin(
-    forward$point, stats$patch_mu, stats$patch_sigma, reverse = TRUE
-  )$reshape(c(batch, -1L, point_horizon, outputs))
-  quantiles <- timesfm_revin(
-    forward$quantiles, stats$patch_mu, stats$patch_sigma, reverse = TRUE
-  )$reshape(c(batch, -1L, quantile_horizon, outputs))
-  quantiles <- quantiles[, quantiles$shape[[2]], , ]
-
-  autoregressive <- vector("list", decode_steps)
-  last_output <- point[, point$shape[[2]], , layout$median_channel]
-  caches <- forward$caches
-  current <- list(n = stats$n, mu = stats$mu, sigma = stats$sigma)
-  if (decode_steps > 0L) {
-    patches_per_output <- point_horizon %/% patch
-    for (step in seq_len(decode_steps)) {
-      zuk_check_user_interrupt()
-      new_input <- last_output$reshape(c(batch, patches_per_output, patch))
-      new_mask <- torch::torch_zeros_like(new_input, dtype = torch::torch_bool())
-      new_stats <- timesfm_running_patch_stats(new_input, new_mask, current)
-      current <- list(n = new_stats$n, mu = new_stats$mu, sigma = new_stats$sigma)
-      new_normed <- timesfm_revin(
-        new_input, new_stats$patch_mu, new_stats$patch_sigma, reverse = FALSE
-      )
-      forward <- module(new_normed, new_mask, caches)
-      caches <- forward$caches
-      new_point <- timesfm_revin(
-        forward$point, new_stats$patch_mu, new_stats$patch_sigma, reverse = TRUE
-      )$reshape(c(batch, patches_per_output, point_horizon, outputs))
-      autoregressive[[step]] <- new_point[, patches_per_output, , ]
-      last_output <- new_point[, patches_per_output, , layout$median_channel]
-    }
-  }
-  list(point = point, quantiles = quantiles, autoregressive = autoregressive)
-}
-
-timesfm_flip_channels <- function(x, layout) {
-  torch::torch_cat(
-    list(
-      x[, , 1L, drop = FALSE],
-      torch::torch_flip(x[, , layout$quantile_channels], dims = -1)
-    ),
-    dim = -1
-  )
-}
-
-timesfm_full_forecast <- function(decoded, horizon) {
-  pieces <- list(decoded$point[, decoded$point$shape[[2]], , ])
-  if (length(decoded$autoregressive)) pieces <- c(pieces, decoded$autoregressive)
-  torch::torch_cat(pieces, dim = 2L)[, seq_len(horizon), ]
-}
-
-timesfm_apply_forecast_flags <- function(module, inputs, masks, horizons, config,
-                                         layout = timesfm_channel_layout(config)) {
-  max_horizon <- max(horizons)
-  decoded <- timesfm_decode(module, max_horizon, inputs, masks, config, layout)
-  full <- timesfm_full_forecast(decoded, max_horizon)
-  spreads <- decoded$quantiles
-
-  flipped <- timesfm_decode(module, max_horizon, -inputs, masks, config, layout)
-  flipped_full <- timesfm_flip_channels(
-    timesfm_full_forecast(flipped, max_horizon), layout
-  )
-  flipped_spreads <- timesfm_flip_channels(flipped$quantiles, layout)
-  full <- (full - flipped_full) / 2
-  spreads <- (spreads - flipped_spreads) / 2
-
-  median_channel <- layout$median_channel
+# The reference's forecast flags on one series: the flip-invariance average
+# of the forward and sign-flipped decodes, the continuous quantile head's
+# spreads around the decoded median, the crossing repair, and the positivity
+# clamp when every observed value is non-negative. `forward` and `flipped`
+# hold `point`, the decoded blocks, and `quantiles`, the quantile head, as
+# matrices of time steps by output channels.
+timesfm_forecast_flags <- function(forward, flipped, horizon, positive, layout) {
+  flip <- function(m) m[, c(1L, rev(layout$quantile_channels)), drop = FALSE]
+  steps <- seq_len(horizon)
+  full <- (forward$point[steps, , drop = FALSE] - flip(flipped$point[steps, , drop = FALSE])) / 2
+  spreads <- (forward$quantiles - flip(flipped$quantiles)) / 2
+  median <- layout$median_channel
   for (channel in c(layout$lower_channels, layout$upper_channels)) {
-    full[, , channel] <- spreads[, seq_len(max_horizon), channel] -
-      spreads[, seq_len(max_horizon), median_channel] + full[, , median_channel]
+    full[, channel] <- spreads[steps, channel] - spreads[steps, median] + full[, median]
   }
   for (channel in rev(layout$lower_channels)) {
-    full[, , channel] <- torch::torch_minimum(
-      full[, , channel], full[, , channel + 1L]
-    )
+    full[, channel] <- pmin(full[, channel], full[, channel + 1L])
   }
   for (channel in layout$upper_channels) {
-    full[, , channel] <- torch::torch_maximum(
-      full[, , channel], full[, , channel - 1L]
-    )
+    full[, channel] <- pmax(full[, channel], full[, channel - 1L])
   }
-  positive <- (inputs >= 0)$all(dim = -1, keepdim = TRUE)$unsqueeze(-1)
-  torch::torch_where(
-    positive, torch::torch_maximum(full, torch::torch_zeros_like(full)), full
-  )
+  if (positive) full <- pmax(full, 0)
+  full
 }
 
-timesfm_prepare_batch <- function(contexts, horizons, config, device) {
-  patch <- as.integer(config$patch_length)
+# Rows are series, left-padded to a whole number of patches; `masks` is TRUE
+# on the padding. The reference reads the context in float32.
+timesfm_check_horizons <- function(horizons, config) {
+  # The continuous quantile head covers 1024 steps, so the reference refuses
+  # a longer horizon; the handle does too, not only the engine's pre-flight.
+  longest <- as.integer(config$quantile_horizon_length)
+  if (any(horizons > longest)) {
+    zuk_abort_capability(
+      c(
+        "Requested horizon exceeds the model's capability.",
+        "i" = "This checkpoint supports at most {.val {longest}}."
+      ),
+      model_id = config$model_id %||% NA_character_,
+      revision = config$revision %||% NA_character_,
+      capability = "horizon",
+      requested = horizons[horizons > longest],
+      supported = longest
+    )
+  }
   usable <- vapply(horizons, timesfm_usable_context, integer(1), config = config)
   if (any(usable <= 0L)) {
     zuk_abort_capability(
@@ -219,6 +132,12 @@ timesfm_prepare_batch <- function(contexts, horizons, config, device) {
       supported = as.integer(config$context_length) - as.integer(config$horizon_length)
     )
   }
+  usable
+}
+
+timesfm_prepare_batch <- function(contexts, horizons, config) {
+  patch <- as.integer(config$patch_length)
+  usable <- timesfm_check_horizons(horizons, config)
   contexts <- lapply(seq_along(contexts), function(i) {
     utils::tail(as.numeric(contexts[[i]]), usable[[i]])
   })
@@ -230,14 +149,10 @@ timesfm_prepare_batch <- function(contexts, horizons, config, device) {
     values[i, index] <- contexts[[i]]
     masks[i, index] <- FALSE
   }
-  list(
-    inputs = torch::torch_tensor(values, dtype = torch::torch_float32(), device = device),
-    masks = torch::torch_tensor(masks, dtype = torch::torch_bool(), device = device)
-  )
+  list(inputs = zulm_f32(values), masks = masks)
 }
 
-timesfm_predict_batch <- function(module, contexts, horizons, quantile_levels,
-                                  config, device) {
+timesfm_predict_batch <- function(runtime, contexts, horizons, quantile_levels, config) {
   if (!length(contexts)) return(list())
   horizons <- as.integer(horizons)
   if (length(horizons) != length(contexts)) {
@@ -280,19 +195,35 @@ timesfm_predict_batch <- function(module, contexts, horizons, quantile_levels,
   }
   channels <- layout$quantile_channels[matched]
 
-  device <- torch::torch_device(device)
-  prepared <- timesfm_prepare_batch(contexts, horizons, config, device)
-  result <- torch::with_no_grad({
-    timesfm_apply_forecast_flags(
-      module, prepared$inputs, prepared$masks, horizons, config, layout
+  timesfm_check_horizons(horizons, config)
+  # Series decode in groups that need the same number of decode steps. A
+  # group's padded context then fits its own position budget, which leaves
+  # room in the key-value cache for its decoded blocks; padding a short
+  # horizon's long context to share a batch with a long horizon would not.
+  steps <- (horizons - 1L) %/% as.integer(config$horizon_length)
+  forecasts <- vector("list", length(contexts))
+  for (group in split(seq_along(contexts), steps)) {
+    forecasts[group] <- timesfm_predict_group(
+      runtime, contexts[group], horizons[group], channels, layout, config
     )
-  })
-  array <- as.array(result$to(device = torch::torch_device("cpu")))
-  lapply(seq_along(contexts), function(i) {
-    matrix(
-      array[i, seq_len(horizons[[i]]), channels, drop = FALSE],
-      nrow = horizons[[i]],
-      ncol = length(channels)
-    )
+  }
+  forecasts
+}
+
+timesfm_predict_group <- function(runtime, contexts, horizons, channels, layout, config) {
+  prepared <- timesfm_prepare_batch(contexts, horizons, config)
+  b <- length(contexts)
+  horizon <- max(horizons)
+  # The forward and the sign-flipped series decode as one batch.
+  decoded <- timesfm_zulm_decode(
+    runtime, rbind(prepared$inputs, -prepared$inputs),
+    rbind(prepared$masks, prepared$masks), horizon, config
+  )
+  # The padding is zeros, so it counts as non-negative, as in the reference.
+  positive <- apply(prepared$inputs >= 0, 1L, all)
+  lapply(seq_len(b), function(i) {
+    one <- function(k) list(point = decoded$point[[k]], quantiles = decoded$quantiles[[k]])
+    full <- timesfm_forecast_flags(one(i), one(b + i), horizon, positive[[i]], layout)
+    full[seq_len(horizons[[i]]), channels, drop = FALSE]
   })
 }
