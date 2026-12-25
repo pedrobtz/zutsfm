@@ -11,6 +11,7 @@ Usage:
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -104,6 +105,37 @@ def fixture_cases() -> list[dict]:
       "horizon": 6,
       "max_context": 64,
     },
+    # The two below are the only fixtures past one 128-value output block, so
+    # they are the ones that run the autoregressive decode through the
+    # key-value cache. The longest horizon takes seven decode steps.
+    #
+    # They run the pinned code in float64. In float32 the reference's own
+    # long-horizon output is 1.4 times the atol/rtol budget away from its
+    # float64 output (2026-12-25), so float32 rounding, not the model, would
+    # decide whether a port passes. The inputs are the same float32 values.
+    {
+      "name": "long_horizon",
+      "contexts": [
+        {"kind": "trend_seasonal", "length": 500},
+      ],
+      "horizon": 1024,
+      "max_context": 512,
+      "precision": "float64",
+    },
+    # Two series decoded together. Their padding stays inside the first
+    # patch: a whole patch of padding gives the reference's attention a query
+    # whose keys are all masked, and it returns NaN, so no fixture can pin
+    # that case.
+    {
+      "name": "decode_batch",
+      "contexts": [
+        {"kind": "trend_seasonal", "length": 500},
+        {"kind": "mixed_sign", "length": 490},
+      ],
+      "horizon": 300,
+      "max_context": 512,
+      "precision": "float64",
+    },
   ]
 
 
@@ -111,6 +143,62 @@ def materialize_context(spec: dict) -> np.ndarray:
   if "values" in spec:
     return np.asarray(spec["values"], dtype=np.float32)
   return generated_context(spec)
+
+
+@contextlib.contextmanager
+def reference_precision(model, precision: str):
+  """Runs the pinned model in `precision` for the cases that ask for float64.
+
+  The compiled decode casts its inputs with `.to(torch.float32)`, and the
+  decode allocates its statistics and cache in the default dtype, so both
+  point at float64 while it runs. Casting the float32 weights up and back is
+  exact.
+  """
+  import torch  # pylint: disable=import-outside-toplevel
+
+  if precision == "float32":
+    yield
+    return
+  if precision != "float64":
+    raise ValueError(f"Unknown precision: {precision}")
+  single = torch.float32
+  default = torch.get_default_dtype()
+  model.model.double()
+  torch.set_default_dtype(torch.float64)
+  torch.float32 = torch.float64
+  try:
+    yield
+  finally:
+    torch.float32 = single
+    torch.set_default_dtype(default)
+    model.model.float()
+
+
+def batch_loop_difference(model, configs, forecast_config, case, contexts, point, full):
+  """Evaluates each context separately; the largest batch/loop difference."""
+  model.compile(
+    configs.ForecastConfig(
+      **{
+        **forecast_config.__dict__,
+        "per_core_batch_size": 1,
+      }
+    )
+  )
+  loop_point = []
+  loop_full = []
+  for context in contexts:
+    each_point, each_full = model.forecast(case["horizon"], [context])
+    loop_point.append(each_point[0])
+    loop_full.append(each_full[0])
+  loop_point = np.asarray(loop_point)
+  loop_full = np.asarray(loop_full)
+  max_difference = max(
+    float(np.max(np.abs(point - loop_point))),
+    float(np.max(np.abs(full - loop_full))),
+  )
+  if max_difference > 1e-4:
+    raise RuntimeError(f"batch/loop reference mismatch: {max_difference}")
+  return max_difference
 
 
 def main() -> None:
@@ -147,8 +235,15 @@ def main() -> None:
         infer_is_positive=True,
         fix_quantile_crossing=True,
       )
-    model.compile(forecast_config)
-    point, full = model.forecast(case["horizon"], list(contexts))
+    precision = case.get("precision", "float32")
+    with reference_precision(model, precision):
+      model.compile(forecast_config)
+      point, full = model.forecast(case["horizon"], list(contexts))
+      loop_difference = None
+      if case["name"] in ("batch_agreement", "decode_batch"):
+        loop_difference = batch_loop_difference(
+          model, configs, forecast_config, case, contexts, point, full
+        )
     payload = {
       "schema_version": 1,
       "name": case["name"],
@@ -180,30 +275,10 @@ def main() -> None:
       "atol": 1e-4,
       "rtol": 1e-5,
     }
-    if case["name"] == "batch_agreement":
-      model.compile(
-        configs.ForecastConfig(
-          **{
-            **forecast_config.__dict__,
-            "per_core_batch_size": 1,
-          }
-        )
-      )
-      loop_point = []
-      loop_full = []
-      for context in contexts:
-        each_point, each_full = model.forecast(case["horizon"], [context])
-        loop_point.append(each_point[0])
-        loop_full.append(each_full[0])
-      loop_point = np.asarray(loop_point)
-      loop_full = np.asarray(loop_full)
-      max_difference = max(
-        float(np.max(np.abs(point - loop_point))),
-        float(np.max(np.abs(full - loop_full))),
-      )
-      if max_difference > 1e-4:
-        raise RuntimeError(f"batch/loop reference mismatch: {max_difference}")
-      payload["batch_loop_max_abs_difference"] = max_difference
+    if precision != "float32":
+      payload["reference"]["precision"] = precision
+    if loop_difference is not None:
+      payload["batch_loop_max_abs_difference"] = loop_difference
     path = output_dir / f"{case['name']}.json"
     path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     print(path)

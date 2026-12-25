@@ -1,4 +1,4 @@
-test_that("TimesFM golden fixtures cover the Stage 2 reference cases", {
+test_that("TimesFM golden fixtures cover the reference cases", {
   fixtures <- lapply(
     timesfm_reference_files(),
     jsonlite::fromJSON,
@@ -9,7 +9,7 @@ test_that("TimesFM golden fixtures cover the Stage 2 reference cases", {
   expect_setequal(
     names(fixtures),
     c("typical", "short_context", "context_truncation", "batch_agreement",
-      "mixed_sign")
+      "mixed_sign", "long_horizon", "decode_batch")
   )
   for (fixture in fixtures) {
     expect_identical(
@@ -47,6 +47,17 @@ test_that("TimesFM golden fixtures cover the Stage 2 reference cases", {
   expect_identical(fixtures$context_truncation$max_context, 16256L)
   expect_gt(fixtures$context_truncation$context_specs$length[[1]], 16256L)
   expect_lte(fixtures$batch_agreement$batch_loop_max_abs_difference, 1e-4)
+  # The decode fixtures run past one 128-value block, so the autoregressive
+  # decode has a reference: seven decoded blocks for one series, and two
+  # series decoded together. Both were computed in float64 (see the README).
+  expect_identical(fixtures$long_horizon$horizon, 1024L)
+  expect_identical(fixtures$decode_batch$horizon, 300L)
+  expect_identical(nrow(fixtures$decode_batch$context_specs), 2L)
+  expect_lte(fixtures$decode_batch$batch_loop_max_abs_difference, 1e-4)
+  for (name in names(fixtures)) {
+    expected <- if (name %in% c("long_horizon", "decode_batch")) "float64" else NULL
+    expect_identical(fixtures[[name]]$reference$precision, expected)
+  }
 })
 
 test_that("the reference generator and lock file carry every immutable pin", {

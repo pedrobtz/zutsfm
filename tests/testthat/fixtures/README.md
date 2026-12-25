@@ -96,10 +96,10 @@ Roughly what each buys, from the default suite upwards:
 
 | Setting | Tests | Download |
 |---|---|---|
-| unset | 632 | none |
-| `toto2` | 675 | 16 MB |
-| `toto2,chronos2` | 898 | 606 MB |
-| `true` | 981 | 1.5 GB |
+| unset | 708 | none |
+| `toto2` | 756 | 16 MB |
+| `toto2,chronos2` | 979 | 606 MB |
+| `true` | 1074 | 1.5 GB |
 
 CI runs the unset tier on every configuration --- that job is the standing
 proof the suite skips cleanly on a machine without LibTorch, which is what CRAN
@@ -128,10 +128,8 @@ them by `1e-1` or more. Block-level checks use PyTorch's float32 defaults
 (`atol=1e-5, rtol=1.3e-6`); end-to-end model fixtures use `atol=1e-4, rtol=1e-5`.
 
 Bit-exactness across builds is not a reachable goal, and the tests do not chase
-it. For single-threaded reduction on one host, export `OMP_NUM_THREADS=1` before
-starting R: LibTorch's native parallel backend will not change intraop threads
-once parallel work has begun, so calling `torch_set_num_threads()` from inside a
-test is a one-way door that warns when restored.
+it. The ports run on zulm, which reduces on one thread unless
+`zulm::zl_threads()` sets more.
 
 ## Layout
 
@@ -142,13 +140,27 @@ fixtures/
     ├── short_context.json + short_context-context-1.f32
     ├── context_truncation.json + context_truncation-context-1.f32
     ├── mixed_sign.json + mixed_sign-context-1.f32
-    └── batch_agreement.json + two batch_agreement-context-*.f32 files
+    ├── batch_agreement.json + two batch_agreement-context-*.f32 files
+    ├── long_horizon.json + long_horizon-context-1.f32
+    └── decode_batch.json + two decode_batch-context-*.f32 files
 ```
 
 `mixed_sign` exists for one reason: the official decoder clamps forecasts at
 zero only when every observed value is non-negative, and every other context
 here is strictly positive. Without it the unclamped branch has no reference
 behaviour attached to it. Its forecast is entirely negative.
+
+`long_horizon` and `decode_batch` run past one 128-value output block, so
+they replay the autoregressive decode through the key-value cache: 1024
+steps for one series, and 300 for two series of different lengths decoded
+together. Their reference ran in float64 (`"precision": "float64"`). Each
+decoded block feeds back the rounding of the one before, and in float32 the
+reference's own 1024-step output sits 1.4 budgets from its float64 output,
+so a float32 reference cannot tell a correct port from a wrong one. Against
+the float64 reference the zulm port, in float32, uses 17 percent of the
+budget. Both contexts pad only inside their first patch: a whole patch of
+padding makes the reference's attention divide zero by zero, and it returns
+NaN.
 
 ## Fixture schema (`*.json`)
 
@@ -205,7 +217,9 @@ The `.f32` inputs regenerate byte-identically, but the expected outputs do not.
 Rerunning the pinned environment on a different machine on 2026-08-14 moved them
 by up to 2 float32 ulps (`1.53e-05` absolute, `1.36e-07` relative) — the
 reference implementation is not bit-reproducible across CPU architectures. This
-is exactly why parity is asserted against an `atol`/`rtol` budget.
+is exactly why parity is asserted against an `atol`/`rtol` budget. On
+2026-12-25 a rerun on an Apple M1 moved the five float32 fixtures by at most
+4.5 percent of their budget.
 
 The practical consequence: **do not regenerate existing fixtures casually.** A
 rerun on a new host rewrites every expected value by a few ulps, producing a
