@@ -5,6 +5,14 @@
 
 toto_fixture_dir <- function() test_path("fixtures", "toto")
 
+# Every committed case, so a fixture that goes missing fails the gate rather
+# than shrinking it. Each reaches a branch the others do not (roadmap,
+# Stage 5).
+toto_required_fixtures <- function() {
+  c("batch_agreement", "flat_context", "long_horizon", "mixed_sign",
+    "short_context", "typical")
+}
+
 skip_unless_toto_checkpoint <- function() {
   skip_unless_checkpoint("toto2")
   skip_if_not_installed("zulm")

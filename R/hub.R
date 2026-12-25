@@ -88,7 +88,10 @@ zuk_pretrained <- function(model_id, revision = NULL, device = NULL,
       supported = if (is.null(record)) "one revision string" else record$revision
     )
   }
-  resolved_device <- zuk_resolve_device(device)
+  resolved_device <- zuk_resolve_runtime_device(
+    device,
+    zuk_arch_runtime(record$architecture)
+  )
   load_options <- list(...)
   key <- zuk_handle_key(model_id, revision, resolved_device, load_options)
   maximum <- zuk_max_loaded_models()

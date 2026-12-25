@@ -107,3 +107,38 @@ test_that("an incompatible checkpoint variant is rejected", {
 
   expect_error(toto_constructor(config, NULL), class = "zuk_error_checkpoint")
 })
+
+test_that("zulm computes what the torch module computes, on any weights", {
+  skip_if_no_torch()
+  # The torch module passed parity against every fixture before the port
+  # moved to zulm, so it is an oracle here for weights no fixture covers.
+  # Both read the same synthetic tensors; only the runtime differs. Unit
+  # variance, as u-muP trains them: at the helper's default of 0.05 the
+  # network barely moves the forecast, and a 1% change to one weight tensor
+  # stays inside the budget. At 1 it fails by 6 to 12 times the budget,
+  # while the two runtimes agree to under 1% of it.
+  config <- toto_synthetic_config()
+  weights <- toto_synthetic_weights(config, sd = 1)
+  model <- toto_constructor(config, weights)
+  module <- toto_module(config)
+  toto_load_module_weights(module, weights, config)
+  module$eval()
+  reference <- function(contexts, horizons, levels) {
+    full <- config
+    full$quantiles <- seq(0.1, 0.9, by = 0.1)
+    full$context_length <- toto_context_length(full)
+    toto_predict_batch(module, contexts, horizons, levels, full, "cpu")
+  }
+
+  levels <- seq(0.1, 0.9, by = 0.1)
+  long <- 100 + 0.5 * seq_len(200) + 10 * sin(seq_len(200) * 2 * pi / 24)
+  short <- 50 - 0.2 * seq_len(73) + 4 * cos(seq_len(73) * 2 * pi / 12)
+  contexts <- list(long, short, -long)
+  horizons <- c(12L, 40L, 7L)
+  actual <- model$predict_batch_fn(contexts, horizons, levels, device = "cpu")
+  expected <- reference(contexts, horizons, levels)
+  for (i in seq_along(contexts)) {
+    expect_identical(dim(actual[[i]]), dim(expected[[i]]))
+    expect_close_f32(actual[[i]], expected[[i]], atol = 1e-4, rtol = 1e-5)
+  }
+})

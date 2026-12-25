@@ -34,7 +34,7 @@ Imports:
     safetensors,
     torch,
     vctrs,
-    zulm
+    zulm (>= 0.1.0)
 Suggests:
     dials,
     dplyr,

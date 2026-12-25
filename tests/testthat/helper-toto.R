@@ -43,8 +43,11 @@ toto_synthetic_config <- function() {
   )
 }
 
+# `sd` is the weights' scale. The default keeps the forecast close to the
+# scaler's location, which the structural tests want; the cross-runtime test
+# uses 1, the scale u-muP trains at, so that the network moves the forecast.
 toto_synthetic_weights <- function(config = toto_synthetic_config(),
-                                   seed = 20260904L) {
+                                   seed = 20260904L, sd = 0.05) {
   torch::torch_manual_seed(seed)
   module <- toto_module(config)
   map <- toto_weight_map(config)
@@ -55,7 +58,7 @@ toto_synthetic_weights <- function(config = toto_synthetic_config(),
     if (!length(shape)) {
       torch::torch_scalar_tensor(0.5)
     } else {
-      torch::torch_randn(shape) * 0.05
+      torch::torch_randn(shape) * sd
     }
   })
   stats::setNames(weights, names(map))
