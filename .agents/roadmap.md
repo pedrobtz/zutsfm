@@ -29,7 +29,7 @@ hardening, remains.
 | `ttm` | Registered scaffold; forward pass aborts | Deferred: the selected TTM-R2 checkpoint is point-forecasting, not native-quantile |
 | `timesfm` | Native R `torch`; conformance and pinned CPU parity pass | **Implemented `0.1.0` general quantile model** |
 | `toto2` | Native R `torch`; conformance and pinned CPU parity pass | **Implemented `0.1.0` efficient probabilistic model** |
-| `chronos2` | Native R `torch`; conformance and pinned CPU parity pass | **Implemented `0.1.0` multivariate/covariate model** |
+| `chronos2` | Native R `torch`; conformance and pinned CPU parity pass for `amazon/chronos-2` and `autogluon/chronos-2-small`, every input mode | **Implemented `0.1.0` multivariate/covariate model** |
 
 The repository already contains useful foundations:
 
@@ -372,7 +372,7 @@ when its exit gate is executable and green.
 | 3 | Implement safe native TimesFM inference | **Implementation complete** |
 | 4 | Prove all four user-facing workflows | **Implementation complete** |
 | 5 | Implement and certify Toto 2.0 4M | **Implementation complete** |
-| 6 | Add contract v2 and implement native Chronos-2 | **Implementation complete** |
+| 6 | Add contract v2 and implement native Chronos-2 | **Complete** (exit gate met 2026-12-25) |
 | 7 | Validate all three models and release `0.1.0` | **In progress: documentation alignment outstanding** |
 
 ### Stage 0 — Honest baseline
@@ -816,6 +816,28 @@ Close-out on 2026-09-05:
   `amazon/chronos-2` is a `supported` catalogue row;
 - suites: 612 pass by default, 787 under `ZUK_RUN_CHECKPOINT_TEST=true`;
   `R CMD check --as-cran` reports 0 errors, 0 warnings, and 2 notes.
+
+Correction on 2026-12-25: that close-out did not meet the exit gate. None of
+the seven fixtures covered a multivariate task or a past-only covariate, both
+named in the deliverables (#11). The gate is met now:
+
+- `generate-chronos2-reference.py` gains `multivariate` (two targets of
+  unequal length in one task), `past_covariate` (a target plus a covariate
+  with no future), `long_context` (8192 points) and `context_truncation`
+  (8300 points); the seven earlier fixtures regenerate JSON-identically;
+- `autogluon/chronos-2-small` at `ddec0131`, the model pedrobtz/Strom uses, is
+  a second `supported` row of the architecture. Its `config.json` differs
+  from `amazon/chronos-2`'s only in width, depth, head count and quantile
+  grid, so the port accepts exactly those two configurations and refuses
+  hybrids. It has its own eleven fixtures;
+- the parity test requires every case for each checkpoint. Contract tests
+  check that a second target and a past covariate each change the forecast by
+  more than 100 times the parity budget, and that the consumer's route through
+  `zuk_pretrained()` and `forecast()` matches the reference. The worst parity
+  headroom is 4.0 percent of budget (`long_horizon`, base);
+- the requirements files now pin the environment the fixtures record. They
+  had numpy 2.3.5 where the fixtures say 2.5.2, and neither could be
+  installed as written.
 
 ### Stage 7 — Release hardening
 

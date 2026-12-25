@@ -4,7 +4,8 @@
 # tier was also the most expensive one: exercising Toto's 16 MB checkpoint
 # pulled TimesFM's 925 MB and Chronos-2's 478 MB with it. Naming architectures
 # lets CI run real-checkpoint parity on every push for the small model and
-# reserve the full 1.4 GB for main.
+# reserve the full 1.5 GB for main. `chronos2` covers both Chronos-2
+# checkpoints, 590 MB together.
 #
 #   ZUK_RUN_CHECKPOINT_TEST=true            every checkpoint
 #   ZUK_RUN_CHECKPOINT_TEST=toto2           just Toto

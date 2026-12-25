@@ -3,10 +3,14 @@
 
 Required environment variables:
   CHRONOS_SOURCE       checkout of amazon-science/chronos-forecasting at SOURCE_COMMIT
-  CHRONOS_CHECKPOINT   directory containing config.json and model.safetensors
+  CHRONOS_CHECKPOINT   the Hub snapshot of the chosen checkpoint at its pinned
+                       revision: a directory containing config.json and
+                       model.safetensors
 
 Usage:
   python .agents/generate-chronos2-reference.py tests/testthat/fixtures/chronos2
+  python .agents/generate-chronos2-reference.py \
+    tests/testthat/fixtures/chronos2/small autogluon/chronos-2-small
 """
 
 from __future__ import annotations
@@ -20,10 +24,23 @@ from pathlib import Path
 import numpy as np
 
 SOURCE_COMMIT = "8589d1988e9676817548e9626738ff06b6ca6370"
-CHECKPOINT_ID = "amazon/chronos-2"
-CHECKPOINT_REVISION = "29ec3766d36d6f73f0696f85560a422f50e8498c"
-QUANTILE_LEVELS = [0.01] + [round(0.05 * k, 2) for k in range(1, 20)] + [0.99]
+# Every checkpoint this generator certifies, by Hub id, at its immutable
+# revision. The two share one architecture and differ only in width, depth and
+# the trained quantile grid, which is read from the checkpoint itself.
+CHECKPOINTS = {
+  "amazon/chronos-2": "29ec3766d36d6f73f0696f85560a422f50e8498c",
+  "autogluon/chronos-2-small": "ddec01313e50b6bc58ebaa92ede81bc24a3d9f9a",
+}
+DEFAULT_CHECKPOINT = "amazon/chronos-2"
 OUTPUT_PATCH_SIZE = 16
+
+
+def assert_checkpoint_pin(checkpoint: Path, revision: str) -> None:
+  # A Hub snapshot directory is named for its revision. Refuse one at any
+  # other revision; a directory not named like a commit cannot be checked.
+  name = checkpoint.name
+  if len(name) == 40 and all(c in "0123456789abcdef" for c in name) and name != revision:
+    raise RuntimeError(f"Checkpoint snapshot is {name}; expected {revision}")
 
 
 def assert_source_pin(source: Path) -> None:
@@ -51,6 +68,24 @@ def series(kind: str, length: int, rng: np.random.Generator) -> np.ndarray:
   if kind == "promo_target":
     driver = (x % 12 < 3).astype(np.float32)
     return (100.0 + 0.4 * x + 25.0 * driver + rng.normal(0, 1.5, length)).astype(np.float32)
+  if kind == "co_seasonal":
+    # Shares the daily cycle of `trend_seasonal` at another level and slope,
+    # so a second target in the same task has something to tell the first.
+    return (50.0 + 0.2 * x + 8.0 * np.sin(x * 2.0 * np.pi / 24.0)
+            + rng.normal(0, 0.5, length)).astype(np.float32)
+  if kind == "lagged_driver":
+    # Observed only in the past: a pulse train whose effect on the target
+    # arrives six steps later.
+    return ((x % 20) < 4).astype(np.float32)
+  if kind == "lagged_target":
+    driver = (((x - 6) % 20) < 4).astype(np.float32)
+    return (80.0 + 0.3 * x + 30.0 * driver + rng.normal(0, 1.0, length)).astype(np.float32)
+  if kind == "load_like":
+    # A long hourly-style series: a daily and a weekly cycle on a level, the
+    # shape the consumer forecasts from up to 8192 points of history.
+    return (6000.0 + 900.0 * np.sin(x * 2.0 * np.pi / 24.0)
+            + 400.0 * np.sin(x * 2.0 * np.pi / 168.0)
+            + rng.normal(0, 60.0, length)).astype(np.float32)
   raise ValueError(f"Unknown series generator: {kind}")
 
 
@@ -81,22 +116,51 @@ def fixture_cases() -> list[dict]:
               {"kind": "promo_driver", "length": 192}],
      "horizon": 16, "groups": [0, 0], "targets": [True, False],
      "future": [None, "promo_driver_future"]},
+    # One task of two targets: both rows are forecast, and each may attend to
+    # the other. Unequal lengths, so the shorter row's leading patch is
+    # unobserved padding inside the group.
+    {"name": "multivariate",
+     "rows": [{"kind": "trend_seasonal", "length": 192},
+              {"kind": "co_seasonal", "length": 176}],
+     "horizon": 24, "groups": [0, 0], "targets": [True, True]},
+    # One task of a target plus a covariate observed only in the past: no
+    # future values for either row, and only the target is forecast.
+    {"name": "past_covariate",
+     "rows": [{"kind": "lagged_target", "length": 200},
+              {"kind": "lagged_driver", "length": 200}],
+     "horizon": 16, "groups": [0, 0], "targets": [True, False]},
+    # The consumer's regime: the full 8192-point context and a three-day
+    # hourly horizon, which needs five output patches.
+    {"name": "long_context", "rows": [{"kind": "load_like", "length": 8192}],
+     "horizon": 72},
+    # Longer than the checkpoint's context, so the reference truncates to the
+    # most recent 8192 points; the port must keep the same ones.
+    {"name": "context_truncation", "rows": [{"kind": "load_like", "length": 8300}],
+     "horizon": 24},
   ]
 
 
 def main() -> None:
-  if len(sys.argv) != 2:
-    raise SystemExit("usage: generate-chronos2-reference.py OUTPUT_DIR")
+  if len(sys.argv) not in (2, 3):
+    raise SystemExit("usage: generate-chronos2-reference.py OUTPUT_DIR [CHECKPOINT_ID]")
+  checkpoint_id = sys.argv[2] if len(sys.argv) == 3 else DEFAULT_CHECKPOINT
+  if checkpoint_id not in CHECKPOINTS:
+    raise SystemExit(f"unknown checkpoint {checkpoint_id}; expected one of {sorted(CHECKPOINTS)}")
+  revision = CHECKPOINTS[checkpoint_id]
   source = Path(os.environ["CHRONOS_SOURCE"]).resolve()
-  checkpoint = Path(os.environ["CHRONOS_CHECKPOINT"]).resolve()
+  # Not resolved: a Hub snapshot's files are symlinks into the blob store,
+  # and the snapshot directory's own name is the revision being checked.
+  checkpoint = Path(os.path.abspath(os.environ["CHRONOS_CHECKPOINT"]))
   output_dir = Path(sys.argv[1]).resolve()
   assert_source_pin(source)
+  assert_checkpoint_pin(checkpoint, revision)
   sys.path.insert(0, str(source / "src"))
 
   import torch  # pylint: disable=import-outside-toplevel
   from chronos.chronos2.model import Chronos2Model  # pylint: disable=import-error,import-outside-toplevel
 
   model = Chronos2Model.from_pretrained(str(checkpoint)).eval()
+  quantile_levels = [float(q) for q in model.chronos_config.quantiles]
   output_dir.mkdir(parents=True, exist_ok=True)
 
   for case in fixture_cases():
@@ -145,8 +209,8 @@ def main() -> None:
       "schema_version": 1,
       "name": case["name"],
       "source_commit": SOURCE_COMMIT,
-      "model_id": CHECKPOINT_ID,
-      "revision": CHECKPOINT_REVISION,
+      "model_id": checkpoint_id,
+      "revision": revision,
       "reference": {"numpy": np.__version__, "torch": torch.__version__},
       "context_specs": case["rows"],
       "context_files": context_files,
@@ -154,7 +218,7 @@ def main() -> None:
       "group_ids": [str(g) for g in group_ids],
       "targets": targets,
       "future": future_values,
-      "quantile_levels": QUANTILE_LEVELS,
+      "quantile_levels": quantile_levels,
       # One entry per *target* row, matching what the engine returns.
       "expected_quantiles": [
         quantiles[index].T.tolist()

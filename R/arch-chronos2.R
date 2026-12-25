@@ -24,23 +24,43 @@ chronos2_quantiles <- function() {
   c(0.01, seq(0.05, 0.95, by = 0.05), 0.99)
 }
 
+# The pinned checkpoints of this architecture. They share every arithmetic
+# setting and differ only in width, depth, and the trained quantile grid, so a
+# configuration is accepted only if its shape matches one of them exactly: a
+# hybrid, such as the small widths with the base quantile head, is refused.
+chronos2_variants <- function() {
+  shared <- list(
+    d_kv = 64L, input_patch_size = 16L, output_patch_size = 16L,
+    input_patch_stride = 16L, context_length = 8192L, max_output_patches = 64L
+  )
+  list(
+    # amazon/chronos-2 at 29ec3766.
+    base = c(
+      list(d_model = 768L, d_ff = 3072L, num_heads = 12L, num_layers = 12L),
+      shared, list(quantiles = chronos2_quantiles())
+    ),
+    # autogluon/chronos-2-small at ddec0131.
+    small = c(
+      list(d_model = 512L, d_ff = 2048L, num_heads = 8L, num_layers = 6L),
+      shared,
+      list(quantiles = c(0.01, 0.05, seq(0.1, 0.9, by = 0.1), 0.95, 0.99))
+    )
+  )
+}
+
 validate_chronos2_config <- function(config) {
   actual <- list(
     d_model = chronos2_config_value(config, "d_model", 768L),
     d_ff = chronos2_config_value(config, "d_ff", 3072L),
-    d_kv = chronos2_config_value(config, "d_kv", 64L),
     num_heads = chronos2_config_value(config, "num_heads", 12L),
     num_layers = chronos2_config_value(config, "num_layers", 12L),
+    d_kv = chronos2_config_value(config, "d_kv", 64L),
     input_patch_size = chronos2_config_value(config, "input_patch_size", 16L),
     output_patch_size = chronos2_config_value(config, "output_patch_size", 16L),
     input_patch_stride = chronos2_config_value(config, "input_patch_stride", 16L),
     context_length = chronos2_config_value(config, "context_length", 8192L),
-    max_output_patches = chronos2_config_value(config, "max_output_patches", 64L)
-  )
-  expected <- list(
-    d_model = 768L, d_ff = 3072L, d_kv = 64L, num_heads = 12L, num_layers = 12L,
-    input_patch_size = 16L, output_patch_size = 16L, input_patch_stride = 16L,
-    context_length = 8192L, max_output_patches = 64L
+    max_output_patches = chronos2_config_value(config, "max_output_patches", 64L),
+    quantiles = as.numeric(config$quantiles %||% chronos2_quantiles())
   )
   # These change the arithmetic without changing a shape, so they are checked
   # rather than assumed: a gated activation, a missing register token, or
@@ -51,24 +71,28 @@ validate_chronos2_config <- function(config) {
     use_arcsinh = isTRUE(config$use_arcsinh %||% FALSE),
     use_reg_token = isTRUE(config$use_reg_token %||% FALSE)
   )
-  wrong <- names(expected)[vapply(
-    names(expected),
-    function(name) !identical(actual[[name]], expected[[name]]), logical(1)
-  )]
   bad_flags <- names(flags)[!vapply(flags, isTRUE, logical(1))]
-  quantiles <- as.numeric(config$quantiles %||% chronos2_quantiles())
-  if (length(wrong) || length(bad_flags) ||
-      !isTRUE(all.equal(quantiles, chronos2_quantiles()))) {
+  matches <- vapply(chronos2_variants(), function(expected) {
+    all(vapply(names(expected), function(name) {
+      if (identical(name, "quantiles")) {
+        length(actual$quantiles) == length(expected$quantiles) &&
+          isTRUE(all.equal(actual$quantiles, expected$quantiles))
+      } else {
+        identical(actual[[name]], expected[[name]])
+      }
+    }, logical(1)))
+  }, logical(1))
+  if (!any(matches) || length(bad_flags)) {
     zuk_abort_checkpoint(
       c(
         "This Chronos-2 checkpoint variant is not compatible with the native port.",
-        "i" = "Only the pinned Chronos-2 configuration is supported."
+        "i" = "Only the pinned Chronos-2 configurations are supported: {.val {names(chronos2_variants())}}."
       ),
       model_id = config$model_id %||% NA_character_,
       revision = config$revision %||% NA_character_,
       tensor = "config.json",
-      expected = c(expected, list(quantiles = chronos2_quantiles())),
-      actual = c(actual, list(quantiles = quantiles, flags = bad_flags))
+      expected = chronos2_variants(),
+      actual = c(actual, list(flags = bad_flags))
     )
   }
   invisible(config)

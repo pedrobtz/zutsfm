@@ -125,7 +125,7 @@ jobs:
         run: Rscript -e 'pkgload::load_all("."); testthat::test_local(".", stop_on_failure = TRUE)'
 
   # The full numerical-parity gate: replay every committed golden fixture
-  # against its real pinned checkpoint, about 1.4 GB across the three. The
+  # against its real pinned checkpoint, about 1.5 GB across the four. The
   # only test that proves a port computes the right model rather than merely
   # a well-formed one. Full profile only (ci.md, "slow extras"): the weekly
   # schedule, a dispatch, and a pull request labelled `full-ci`.
@@ -154,7 +154,7 @@ jobs:
         run: Rscript -e 'torch::install_torch()'
 
       # Keyed on every pinned revision, so bumping any checkpoint invalidates
-      # the cache by construction. All three must appear here: naming only
+      # the cache by construction. All four must appear here: naming only
       # one silently re-downloaded the others on every run.
       - name: Cache the pinned checkpoints
         uses: actions/cache@v6
@@ -164,6 +164,7 @@ jobs:
             hf-timesfm-1d952420fba87f3c6dee4f240de0f1a0fbc790e3
             -toto-8306a9801cf98c0f5ffe4b2dcc8f496e616d84d9
             -chronos2-29ec3766d36d6f73f0696f85560a422f50e8498c
+            -chronos2small-ddec01313e50b6bc58ebaa92ede81bc24a3d9f9a
 
       # Before the tests, so a Hub outage or a size mismatch fails here with
       # a download error instead of surfacing as a parity failure.

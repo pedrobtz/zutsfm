@@ -165,7 +165,7 @@ chronos2_predict_batch <- function(module, contexts, horizons, quantile_levels,
     # (rows, n_out, quantiles * patch) -> (rows, quantiles, n_out * patch)
     predictions <- predictions$reshape(c(rows, n_out, length(trained), patch))
     predictions <- predictions$permute(c(1, 3, 2, 4))$reshape(c(rows, length(trained), padded))
-    # The statistics gain a quantile axis so they broadcast over all 21 levels.
+    # The statistics gain a quantile axis so they broadcast over every trained level.
     chronos2_unscale(predictions, list(loc = stats$loc$unsqueeze(-1),
                                        scale = stats$scale$unsqueeze(-1)))
   })

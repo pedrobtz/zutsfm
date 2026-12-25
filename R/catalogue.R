@@ -36,6 +36,24 @@ zuk_catalogue_records <- function() {
       license = "Apache-2.0",
       manifest = c("config.json", "model.safetensors")
     ),
+    # The same architecture as amazon/chronos-2 at two thirds the width and
+    # half the depth, with a 13-level quantile head; its own fixtures certify
+    # every input mode the row declares.
+    list(
+      model_id = "autogluon/chronos-2-small",
+      architecture = "chronos2",
+      revision = "ddec01313e50b6bc58ebaa92ede81bc24a3d9f9a",
+      state = "supported",
+      max_context = 8192L,
+      quantile_levels = c(0.01, 0.05, seq(0.1, 0.9, by = 0.1), 0.95, 0.99),
+      multivariate = TRUE,
+      past_covariates = TRUE,
+      future_covariates = TRUE,
+      n_params = 27934624,
+      size_bytes = 111749048,
+      license = "Apache-2.0",
+      manifest = c("config.json", "model.safetensors")
+    ),
     list(
       model_id = "Datadog/Toto-2.0-4m",
       architecture = "toto2",
