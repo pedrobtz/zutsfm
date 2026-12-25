@@ -1,3 +1,9 @@
+# Frozen environment for .agents/generate-chronos2-reference.py only. It is used
+# by hand, locally, against the revision-pinned official checkpoints that
+# script names, so the committed parity fixtures reproduce exactly.
+# Dependabot alerts on these pins are dismissed as tolerable risk on that
+# basis (2026-12-25). Upgrade the pins before loading any other checkpoint.
+
 # Pinned environment for generate-chronos2-reference.py, on Python 3.13
 # (numpy 2.5 needs 3.12 or later). The chronos package itself is imported
 # from the pinned source checkout, so its own dependencies are pinned here.
