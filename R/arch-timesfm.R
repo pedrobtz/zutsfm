@@ -46,14 +46,21 @@ validate_timesfm_config <- function(config) {
     quantile_horizon_length = 1024L,
     context_length = 16384L
   )
-  quantiles <- as.numeric(config$quantiles %||% seq(0.1, 0.9, by = 0.1))
   wrong <- names(expected)[vapply(
     names(expected),
     function(name) !identical(actual[[name]], expected[[name]]),
     logical(1)
   )]
-  if (length(wrong) || !isTRUE(all.equal(quantiles, seq(0.1, 0.9, by = 0.1))) ||
-      !isTRUE(all.equal(as.numeric(config$rms_norm_eps %||% 1e-6), 1e-6))) {
+  # Pinned numbers that change the arithmetic but no shape: the trained
+  # quantile grid and the RMS norm's epsilon.
+  pinned <- list(quantiles = seq(0.1, 0.9, by = 0.1), rms_norm_eps = 1e-6)
+  numbers <- lapply(names(pinned), function(name) config[[name]] %||% pinned[[name]])
+  names(numbers) <- names(pinned)
+  bad_numbers <- names(pinned)[!vapply(names(pinned), function(name) {
+    is.numeric(numbers[[name]]) &&
+      isTRUE(all.equal(as.numeric(numbers[[name]]), pinned[[name]]))
+  }, logical(1))]
+  if (length(wrong) || length(bad_numbers)) {
     zuk_abort_checkpoint(
       c(
         "This TimesFM checkpoint variant is not compatible with the native port.",
@@ -62,10 +69,14 @@ validate_timesfm_config <- function(config) {
       model_id = config$model_id %||% NA_character_,
       revision = config$revision %||% NA_character_,
       tensor = "config.json",
-      expected = c(expected, list(quantiles = seq(0.1, 0.9, by = 0.1), rms_norm_eps = 1e-6)),
-      actual = c(actual, list(quantiles = quantiles, rms_norm_eps = config$rms_norm_eps %||% 1e-6))
+      expected = c(expected, pinned),
+      actual = c(actual, numbers)
     )
   }
+  # The inference code reads these fields directly, so a field left out
+  # takes its pinned value rather than reaching it as NULL (#71).
+  config[names(actual)] <- actual
+  config[names(pinned)] <- lapply(numbers, as.numeric)
   invisible(config)
 }
 
@@ -96,7 +107,7 @@ timesfm_capabilities <- function(config) {
 
 timesfm_constructor <- function(config, weights = NULL) {
   zuk_require_namespace("zulm", reason = "It is the tensor runtime for native TimesFM inference.")
-  validate_timesfm_config(config)
+  config <- validate_timesfm_config(config)
   if (is.null(weights)) {
     zuk_abort_checkpoint(
       "Native TimesFM construction requires checkpoint weights.",
