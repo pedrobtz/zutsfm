@@ -168,6 +168,19 @@ for (model_id in names(chronos2_checkpoints())) {
       expect_true(all(apply(values, 1L, function(row) all(diff(row) >= 0))))
     })
 
+    test_that(paste(model_id, "forecasts a series alike beside a longer horizon"), {
+      skip_unless_chronos2_checkpoint()
+
+      # #56: AirPassengers at h = 12 moved by up to 8.8 (small) or 13.8 (base)
+      # when another series in the same call had h = 300.
+      model <- chronos2_checkpoint_model(model_id)
+      levels <- c(0.1, 0.5, 0.9)
+      air <- as.numeric(datasets::AirPassengers)
+      alone <- zuk_run_batches(model, list(air), 12L, levels)[[1]]
+      beside <- zuk_run_batches(model, list(air, rev(air)), c(12L, 300L), levels)
+      expect_close_f32(beside[[1]], alone, atol = 1e-4, rtol = 1e-5)
+    })
+
     test_that(paste(model_id, "passes contract conformance against the real checkpoint"), {
       skip_unless_chronos2_checkpoint()
 

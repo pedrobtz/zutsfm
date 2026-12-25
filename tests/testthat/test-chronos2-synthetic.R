@@ -133,3 +133,34 @@ test_that("crossing quantile heads are repaired before levels are selected", {
   columns <- zuk_match_quantile_levels(c(0.1, 0.5, 0.9), levels)
   expect_identical(three, all_levels[, columns])
 })
+
+test_that("a forecast does not depend on its neighbours' horizons", {
+  # The encoder is bidirectional, so every future patch a row carries changes
+  # its forecast: a batch must not give a short horizon the patches of the
+  # longest one (#56). The same holds for whole tasks.
+  model <- chronos2_synthetic_model()
+  levels <- c(0.1, 0.5, 0.9)
+  long <- 100 + 0.5 * seq_len(200) + 10 * sin(seq_len(200) * 2 * pi / 24)
+  short <- 50 - 0.2 * seq_len(73) + 4 * cos(seq_len(73) * 2 * pi / 12)
+
+  alone <- zuk_run_batches(model, list(long), 12L, levels)[[1]]
+  beside <- zuk_run_batches(model, list(long, short), c(12L, 300L), levels)
+  expect_equal(beside[[1]], alone, tolerance = 1e-5)
+  expect_equal(beside[[2]], zuk_run_batches(model, list(short), 300L, levels)[[1]],
+               tolerance = 1e-5)
+
+  # Task "a" (two rows, h = 12) beside task "b" (one row, h = 40), with the
+  # tasks interleaved so that splitting must keep each task whole.
+  groups <- list(id = c("a", "b", "a"), target = c(TRUE, TRUE, FALSE),
+                 future = list(NULL, NULL, NULL))
+  contexts <- list(long, -long, short)
+  together <- zuk_run_batches(model, contexts, c(12L, 40L, 12L), levels,
+                              groups = groups)
+  task_a <- zuk_run_batches(model, contexts[c(1, 3)], c(12L, 12L), levels,
+                            groups = subset_groups(groups, c(1L, 3L)))
+  task_b <- zuk_run_batches(model, contexts[2], 40L, levels,
+                            groups = subset_groups(groups, 2L))
+  expect_length(together, 2L)
+  expect_equal(together[[1]], task_a[[1]], tolerance = 1e-5)
+  expect_equal(together[[2]], task_b[[1]], tolerance = 1e-5)
+})
