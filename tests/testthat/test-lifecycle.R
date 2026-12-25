@@ -205,10 +205,33 @@ test_that("a manifest file that hfhub linked into its blobs is sized at the blob
   record <- list(model_id = "fixture/model", revision = "abc", size_bytes = 64)
 
   expect_identical(validate_downloaded_manifest(record, paths), paths)
-  record$size_bytes <- 65
-  error <- capture_zuk_error(validate_downloaded_manifest(record, paths))
-  expect_s3_class(error, "zuk_error_checkpoint")
-  expect_identical(as.numeric(error$actual), 64)
+  for (size in c(65, 63)) {
+    record$size_bytes <- size
+    error <- capture_zuk_error(validate_downloaded_manifest(record, paths))
+    expect_s3_class(error, "zuk_error_checkpoint")
+    expect_identical(error$tensor, "model.safetensors")
+    expect_identical(as.numeric(error$actual), 64)
+  }
+})
+
+test_that("a plain manifest file one byte short or one byte long is refused", {
+  # The symlinked case above skips where links cannot be made, so the size
+  # check is held on a regular file too, on every leg (#32).
+  dir <- withr::local_tempdir()
+  weight <- file.path(dir, "model.safetensors")
+  writeBin(as.raw(seq_len(64) %% 256), weight)
+  paths <- c(config.json = weight, model.safetensors = weight)
+  record <- list(model_id = "fixture/model", revision = "abc", size_bytes = 64)
+
+  expect_identical(validate_downloaded_manifest(record, paths), paths)
+  for (size in c(65, 63)) {
+    record$size_bytes <- size
+    error <- expect_error(validate_downloaded_manifest(record, paths),
+                          class = "zuk_error_checkpoint")
+    expect_identical(error$tensor, "model.safetensors")
+    expect_identical(error$expected, size)
+    expect_identical(as.numeric(error$actual), 64)
+  }
 })
 
 test_that("a config.json parse error is reported as data, never evaluated", {
