@@ -36,3 +36,7 @@ jobs:
       # schedule, on a manual dispatch, and on a pull request labelled
       # `full-ci`.
       profile: auto
+      # R-devel Linux legs take the dependencies as cran.r-universe.dev
+      # binaries instead of building them: clang23's flang cannot build
+      # quadprog with the flags its image passes (.github/ci-binaries.R).
+      pre-install: Rscript .github/ci-binaries.R
