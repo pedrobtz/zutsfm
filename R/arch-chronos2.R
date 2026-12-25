@@ -20,6 +20,20 @@ chronos2_config_value <- function(config, name, default) {
   as.integer(value)
 }
 
+chronos2_config_number <- function(config, name, default) {
+  value <- config[[name]] %||% default
+  if (length(value) != 1L || !is.numeric(value) || is.na(value) ||
+      !is.finite(value) || value <= 0) {
+    zuk_abort_checkpoint(
+      "Chronos-2 config field {.val {name}} must be one positive number.",
+      model_id = config$model_id %||% NA_character_,
+      revision = config$revision %||% NA_character_,
+      tensor = "config.json", expected = "one positive number", actual = value
+    )
+  }
+  as.numeric(value)
+}
+
 chronos2_quantiles <- function() {
   c(0.01, seq(0.05, 0.95, by = 0.05), 0.99)
 }
@@ -28,10 +42,17 @@ chronos2_quantiles <- function() {
 # setting and differ only in width, depth, and the trained quantile grid, so a
 # configuration is accepted only if its shape matches one of them exactly: a
 # hybrid, such as the small widths with the base quantile head, is refused.
+# The last five shared fields are pinned too. The norm epsilon, the rotary
+# base and the time encoding's divisor change the arithmetic without changing
+# a shape, and the graph takes the register token from row 1 of the two-row
+# `shared` table: a checkpoint with another value would load cleanly and
+# compute a different forecast.
 chronos2_variants <- function() {
   shared <- list(
     d_kv = 64L, input_patch_size = 16L, output_patch_size = 16L,
-    input_patch_stride = 16L, context_length = 8192L, max_output_patches = 64L
+    input_patch_stride = 16L, context_length = 8192L, max_output_patches = 64L,
+    layer_norm_epsilon = 1e-6, rope_theta = 10000, time_encoding_scale = 8192,
+    vocab_size = 2L, reg_token_id = 1L
   )
   list(
     # amazon/chronos-2 at 29ec3766.
@@ -60,6 +81,13 @@ validate_chronos2_config <- function(config) {
     input_patch_stride = chronos2_config_value(config, "input_patch_stride", 16L),
     context_length = chronos2_config_value(config, "context_length", 8192L),
     max_output_patches = chronos2_config_value(config, "max_output_patches", 64L),
+    layer_norm_epsilon = chronos2_config_number(config, "layer_norm_epsilon", 1e-6),
+    rope_theta = chronos2_config_number(config, "rope_theta", 10000),
+    time_encoding_scale = chronos2_config_number(
+      config, "time_encoding_scale", config$context_length %||% 8192
+    ),
+    vocab_size = chronos2_config_value(config, "vocab_size", 2L),
+    reg_token_id = chronos2_config_value(config, "reg_token_id", 1L),
     quantiles = as.numeric(config$quantiles %||% chronos2_quantiles())
   )
   # These change the arithmetic without changing a shape, so they are checked
@@ -127,14 +155,30 @@ chronos2_constructor <- function(config, weights = NULL) {
   # describes the checkpoint.
   if (!is.null(config$chronos_config)) {
     nested <- config$chronos_config
+    # A JSON object parses to a named list; anything else is a malformed file.
+    if (!is.list(nested) || is.data.frame(nested) ||
+        (length(nested) && (is.null(names(nested)) || !all(nzchar(names(nested)))))) {
+      zuk_abort_checkpoint(
+        "Chronos-2 config field {.val chronos_config} must be a JSON object.",
+        model_id = config$model_id %||% NA_character_,
+        revision = config$revision %||% NA_character_,
+        tensor = "config.json", expected = "a JSON object",
+        actual = class(nested)
+      )
+    }
     config$chronos_config <- NULL
     config <- utils::modifyList(config, nested)
   }
   config$quantiles <- as.numeric(config$quantiles %||% chronos2_quantiles())
-  config$time_encoding_scale <- as.numeric(
-    config$time_encoding_scale %||% config$context_length
-  )
+  # Upstream's defaults, which are also the pinned values, so that the graph
+  # reads the settings the validator checked rather than a missing field.
+  config$time_encoding_scale <- config$time_encoding_scale %||% config$context_length
+  config$layer_norm_epsilon <- config$layer_norm_epsilon %||% 1e-6
+  config$rope_theta <- config$rope_theta %||% 10000
   validate_chronos2_config(config)
+  for (field in c("time_encoding_scale", "layer_norm_epsilon", "rope_theta")) {
+    config[[field]] <- as.numeric(config[[field]])
+  }
   if (is.null(weights)) {
     zuk_abort_checkpoint(
       "Native Chronos-2 construction requires checkpoint weights.",
@@ -144,6 +188,10 @@ chronos2_constructor <- function(config, weights = NULL) {
     )
   }
   runtime <- chronos2_zulm_runtime(config, weights)
+  # The store holds f32 copies; the double arrays are not needed again, and
+  # the closures below would otherwise keep them alive (213 MB for
+  # chronos-2-small).
+  weights <- NULL
   # zulm is CPU-only, and zuk_pretrained() resolves every device request to
   # the CPU (zuk_resolve_device()), so the handle records the device it runs on.
   device <- "cpu"

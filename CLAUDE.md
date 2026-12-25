@@ -41,9 +41,9 @@ checkpoints run on zulm, CPU only, and each passes conformance and pinned
 parity. R `torch`, LibTorch and `safetensors` are not dependencies, and a GPU
 `device` request fails with `zuk_error_device`. The TTM scaffold is
 registered, but its forward pass aborts and it is outside 0.1.0. Stages 0 to
-12 are complete, Stage 7 (#12, release hardening) last: `0.1.0` is ready for
-r-universe, and nothing is tagged. Stage 13 (#46), a review of the whole
-package, remains.
+13 are complete, Stage 13 (#46, a review of the whole package) last:
+`0.1.0` is ready for r-universe, and nothing is tagged. The review's
+deferred findings and their reasons are in the roadmap's Stage 13 section.
 
 ## Versions and dependents
 
@@ -119,9 +119,13 @@ runs them (see below).
 - **Helpers:**
   - `helper-checkpoint.R`: the per-architecture checkpoint gate.
   - `helper-close.R`: float32 closeness as `atol + rtol * |expected|`.
-  - `helper-timesfm.R` and `helper-toto.R`: synthetic-weight models for
-    structural invariants with no download. Chronos-2 has none yet (#31):
-    `helper-chronos2.R` serves its checkpoint tests.
+  - `helper-timesfm.R`, `helper-toto.R` and `helper-chronos2.R`:
+    synthetic-weight models for structural invariants with no download
+    (Chronos-2's is built under a mocked config validator, since validation
+    admits only the pinned dimensions). `helper-chronos2.R` also serves the
+    Chronos-2 checkpoint tests.
+  - `helper-batching.R`: `recording_model()`, a contract-1.0 architecture
+    that records the contexts the engine hands it.
 - **Tiers:** `ZUK_RUN_CHECKPOINT_TEST` takes a comma-separated list of
   architectures, or `true`; the fixtures README gives each tier's download.
   The default suite runs in under ten seconds.
@@ -145,6 +149,5 @@ runs them (see below).
   - `parity`: every checkpoint on macOS, Windows and Linux (release and
     oldrel-1), full profile only (weekly, dispatch or `full-ci`). It asserts
     that `torch` is neither installed nor loaded.
-- Stage 13, the one left, is marked `full`.
 - `.github/dependabot.yml` ignores pip in `/.agents`, because the fixture
   generators' environment is frozen on purpose.

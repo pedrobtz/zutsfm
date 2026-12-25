@@ -13,15 +13,13 @@ toto_required_fixtures <- function() {
     "short_context", "typical")
 }
 
+# No skip for missing fixtures: a fixture set that went missing would
+# otherwise cause its own skip and turn the gate green (#78).
+# test-fixture-inventory.R checks the set on every leg.
 skip_unless_toto_checkpoint <- function() {
   skip_unless_checkpoint("toto2")
   skip_if_not_installed("zulm")
   skip_if_not_installed("jsonlite")
-  skip_if_not(
-    dir.exists(toto_fixture_dir()) &&
-      length(list.files(toto_fixture_dir(), pattern = "\\.json$")) > 0,
-    "No Toto golden fixtures; generate them per fixtures/README.md."
-  )
 }
 
 read_toto_fixture <- function(path) {

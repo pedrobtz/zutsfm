@@ -94,13 +94,14 @@ conditions:
 
 | Condition | Class |
 |---|---|
-| `groups` supplied to a v1 architecture | `zuk_error_contract` |
+| `groups` supplied to a v1 architecture | `zuk_error_capability` (was `zuk_error_contract` until #59) |
 | more than one target in a task, `multivariate` false | `zuk_error_capability` |
 | covariate row present, `past_covariates` false | `zuk_error_capability` |
 | `future` supplied, `future_covariates` false | `zuk_error_capability` |
 | `length(future[[i]])` not equal to that row's horizon | `zuk_error_capability` |
 | a task with no target row | `zuk_error_capability` |
 | `id`, `target`, `future` lengths differ from `contexts` | `zuk_error_capability` |
+| a row of a multi-row task with an `NA` after its first observation | `zuk_error_capability` |
 
 Horizons remain per row. Every row in a task must agree on its horizon, since
 the future window is shared; disagreement is a `zuk_error_capability`.
@@ -108,7 +109,16 @@ the future window is shared; disagreement is a `zuk_error_capability`.
 ## Missingness and alignment
 
 - Contexts keep the v1 rule: `NA` removed, oldest first, truncated to
-  `max_context`.
+  `max_context`. A context whose last value is `NA` is refused (#55), since
+  every route dates the forecast from the last row.
+- In a task of more than one row, an `NA` after a row's first observation is
+  refused (#57): rows are right-aligned on their last value, so omitting it
+  would shift the row's earlier values against the others. Leading `NA` keep
+  the alignment and are still omitted. Passing the gap through the
+  architecture's observed mask is the better long-term answer.
+- The adapters (`forecast()`, `TSFM()`) refuse a covariate value that is
+  not a finite number, past or future (#58), with `zuk_error_capability`:
+  dropping it would shift the covariate against its target.
 - Covariate rows are truncated on the same rule, so a task's rows may differ in
   observed length. Padding and validity masking belong to the architecture, not
   the engine, exactly as they do for a mixed-length v1 batch.

@@ -29,10 +29,12 @@ utils::globalVariables(c("object", "new_data", "self"))
     tryCatch(
       make_zuk_reg(),
       error = function(e) {
+        # Interpolated as data, never read as a cli template (#51).
+        reason <- conditionMessage(e)
         cli::cli_warn(c(
           "Could not register the {.val zutsfm} parsnip engine.",
           "i" = "The engine will be unavailable; everything else still works.",
-          "x" = conditionMessage(e)
+          "x" = "{reason}"
         ))
       }
     )

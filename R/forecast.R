@@ -189,7 +189,7 @@ panel_tasks <- function(spec, keys, group, call = rlang::caller_env()) {
 # is inferred rather than declared, which is one fewer argument than naming both
 # sets and cannot disagree with itself.
 panel_covariates <- function(spec, keys, covariates, future, horizons,
-                             call = rlang::caller_env()) {
+                             future_index, call = rlang::caller_env()) {
   if (is.null(covariates)) return(NULL)
   covariates <- as.character(covariates)
   reserved <- c(spec$index, spec$key, spec$target)
@@ -203,6 +203,9 @@ panel_covariates <- function(spec, keys, covariates, future, horizons,
       capability = "input_columns", requested = unknown,
       supported = setdiff(names(spec$data), reserved), call = call
     )
+  }
+  for (column in covariates) {
+    check_covariate_values(spec$data[[column]], column, "new_data", call)
   }
   observed <- lapply(covariates, function(column) {
     split(spec$data[[column]], spec$data[[spec$key]], drop = TRUE)
@@ -230,34 +233,87 @@ panel_covariates <- function(spec, keys, covariates, future, horizons,
         supported = covariates, call = call
       )
     }
+    for (column in known) {
+      check_covariate_values(future[[column]], column, "future", call)
+    }
     if (spec$key %in% names(future)) {
       future[[spec$key]] <- as.character(future[[spec$key]])
     } else {
       future[[spec$key]] <- as.character(keys[[1]])
     }
   }
+  # `future` documents only the key and the covariates, so a frame without the
+  # index column is read in row order. One that carries it is matched on it:
+  # row order used to decide which step a value belonged to, and an index
+  # nowhere near the forecast's was accepted unchanged.
+  indexed <- !is.null(future) && spec$index %in% names(future)
 
   lapply(keys, function(key) {
-    rows <- if (is.null(future)) NULL else future[future[[spec$key]] == key, , drop = FALSE]
-    lapply(covariates, function(column) {
-      ahead <- NULL
-      if (column %in% known) {
-        ahead <- as.numeric(rows[[column]])
-        if (length(ahead) != horizons[[key]]) {
+    rows <- NULL
+    if (length(known)) {
+      rows <- future[future[[spec$key]] == key, , drop = FALSE]
+      if (nrow(rows) != horizons[[key]]) {
+        zuk_abort_capability(
+          c(
+            "Future values must cover the whole horizon.",
+            "x" = "{.arg future} has {nrow(rows)} row{?s} for series {.val {key}}; {horizons[[key]]} needed."
+          ),
+          capability = "future_covariates", requested = nrow(rows),
+          supported = horizons[[key]], call = call
+        )
+      }
+      if (indexed) {
+        rows <- rows[order(rows[[spec$index]]), , drop = FALSE]
+        expected <- future_index[[key]]
+        matches <- tryCatch(
+          isTRUE(all(rows[[spec$index]] == expected)),
+          error = function(e) FALSE
+        )
+        if (!matches) {
           zuk_abort_capability(
             c(
-              "Future values must cover the whole horizon.",
-              "x" = "{.val {column}} has {length(ahead)} row{?s} for series {.val {key}}; {horizons[[key]]} needed."
+              "The index of {.arg future} must be the forecast's future index.",
+              "x" = "Series {.val {key}} has {.val {format(rows[[spec$index]])}}.",
+              "i" = "The forecast is indexed {.val {format(expected)}}."
             ),
-            capability = "future_covariates", requested = length(ahead),
-            supported = horizons[[key]], call = call
+            capability = "future_index", requested = rows[[spec$index]],
+            supported = expected, call = call
           )
         }
       }
+    }
+    lapply(covariates, function(column) {
+      ahead <- if (column %in% known) as.numeric(rows[[column]]) else NULL
       list(values = as.numeric(observed[[column]][[key]]), future = ahead)
     })
   }) -> per_key
   stats::setNames(per_key, keys)
+}
+
+# A covariate reaches the model as numbers, every one observed. A factor used
+# to arrive as its level codes, and a missing value either shifted the
+# covariate against its target or ended in an internal error.
+check_covariate_values <- function(values, column, where, call) {
+  if (!is.numeric(values)) {
+    zuk_abort_capability(
+      "Covariate {.val {column}} in {.arg {where}} must be numeric, not {.cls {class(values)}}.",
+      capability = "covariate_type", requested = class(values),
+      supported = "numeric", call = call
+    )
+  }
+  bad <- sum(!is.finite(values))
+  if (bad) {
+    zuk_abort_capability(
+      c(
+        "Covariate {.val {column}} in {.arg {where}} must be finite.",
+        "x" = "{bad} missing or infinite value{?s}.",
+        "i" = "The engine does not impute covariates; fill them first."
+      ),
+      capability = "covariate_values", requested = bad,
+      supported = "finite values only", call = call
+    )
+  }
+  invisible(values)
 }
 
 # ---- forecast object --------------------------------------------------------
@@ -444,6 +500,9 @@ generics::forecast
 #'   appears in `future` is future-known; one that does not is past-only.
 #' @param future Data frame of future covariate values, carrying the `key`
 #'   column and one column per future-known covariate, with `h` rows per series.
+#'   If it also carries the `index` column, each series' rows are ordered by it
+#'   and must be indexed exactly as the forecast is; without it, rows are read
+#'   in order. Covariates, past and future, must be finite numbers.
 #' @param group Optional column of `new_data` naming the task a series belongs
 #'   to. `NULL` gives one task per series, which is the existing behaviour and
 #'   keeps a forecast a function of its own series. Naming a column opts in to
@@ -476,6 +535,18 @@ forecast.zuk_model <- function(object, new_data, h = 1L,
                                 index = NULL, key = NULL, target = NULL,
                                 covariates = NULL, future = NULL, group = NULL,
                                 batch_size = NULL, device = NULL, ...) {
+  # check_horizon() accepts a vector of per-row horizons, which is right for
+  # the engine but not here: this route forecasts every series to one `h`.
+  if (!is.numeric(h) || length(h) != 1L || is.na(h)) {
+    zuk_abort_capability(
+      "{.arg h} must be one positive whole number.",
+      model_id = object$model_id,
+      revision = object$revision,
+      capability = "horizon",
+      requested = h,
+      supported = "one positive whole number"
+    )
+  }
   check_horizon(
     object$capabilities,
     h,
@@ -491,7 +562,8 @@ forecast.zuk_model <- function(object, new_data, h = 1L,
   horizons <- stats::setNames(rep(h, length(keys)), keys)
 
   tasks <- if (is.null(group)) NULL else panel_tasks(spec, keys, group)
-  covariate_rows <- panel_covariates(spec, keys, covariates, future, horizons)
+  covariate_rows <- panel_covariates(spec, keys, covariates, future, horizons,
+                                     future_index)
 
   zuk_infer(
     object,
@@ -516,7 +588,22 @@ panel_spec <- function(new_data, index = NULL, key = NULL, target = NULL) {
     zuk_require_namespace("tsibble")
     index <- index %||% as.character(tsibble::index_var(new_data))
     key_vars <- tsibble::key_vars(new_data)
+    # Taking the first key alone merged the series of every other key variable
+    # into one interleaved history and dropped those columns from the output.
+    if (length(key_vars) > 1L) {
+      zuk_abort_capability(
+        c(
+          "{.fn forecast} takes a tsibble with at most one key variable.",
+          "x" = "Found {length(key_vars)}: {.val {key_vars}}.",
+          "i" = "Combine them into one key column, or use {.fn TSFM} inside {.fn fabletools::model}, which handles several keys."
+        ),
+        capability = "input_keys",
+        requested = key_vars,
+        supported = "one key variable"
+      )
+    }
     key <- key %||% (if (length(key_vars)) key_vars[[1]] else NULL)
+    check_no_gaps(new_data, what = "{.arg new_data}")
     measured <- setdiff(names(new_data), c(index, key_vars))
     target <- target %||% if (length(measured)) measured[[1]] else NULL
     data <- as.data.frame(new_data)
@@ -569,7 +656,44 @@ panel_spec <- function(new_data, index = NULL, key = NULL, target = NULL) {
     )
   }
   data <- data[order(data[[key]], data[[index]]), , drop = FALSE]
+  # Two rows for one (key, index) would both enter the history as if they were
+  # consecutive steps.
+  duplicated_rows <- duplicated(data[c(key, index)])
+  if (any(duplicated_rows)) {
+    zuk_abort_capability(
+      c(
+        "{.arg new_data} has more than one row for some series and index value.",
+        "x" = "{sum(duplicated_rows)} duplicated row{?s}, first in series {.val {as.character(data[[key]][duplicated_rows][[1]])}}."
+      ),
+      capability = "index_duplicates",
+      requested = sum(duplicated_rows),
+      supported = "one row per series and index value"
+    )
+  }
   list(data = data, index = index, key = key, target = target)
+}
+
+# Refuse a tsibble with implicit gaps. Missing rows would compress time
+# silently: the engine reads a history as consecutive steps. tsibble measures a
+# Date index in days, so a monthly series on a Date index is gappy by its rules;
+# a calendar index type is the fix there, not fill_gaps().
+check_no_gaps <- function(data, what, model_id = NA_character_,
+                          call = rlang::caller_env()) {
+  if (!any(tsibble::has_gaps(data)$.gaps)) {
+    return(invisible(data))
+  }
+  hints <- c("i" = "Make them explicit with {.fn tsibble::fill_gaps}.")
+  if (inherits(data[[tsibble::index_var(data)]], "Date")) {
+    hints <- c(hints, "i" = "For a monthly, quarterly or yearly series, index it by {.fn tsibble::yearmonth}, {.fn tsibble::yearquarter} or the year.")
+  }
+  zuk_abort_capability(
+    c(paste(what, "has implicit gaps in its index."), hints),
+    model_id = model_id,
+    capability = "index_gaps",
+    requested = "a tsibble with implicit gaps",
+    supported = "a tsibble with no implicit gaps",
+    call = call
+  )
 }
 
 # Generate `h` future index values per key by extending the observed index by
@@ -604,6 +728,10 @@ extend_index <- function(idx, h, call = rlang::caller_env()) {
       call = call
     )
   }
+  months <- date_month_step(idx)
+  if (!is.null(months)) {
+    return(extend_date_months(idx[n], months$k, months$month_end, h, call))
+  }
   step <- if (n >= 2L) stats::median(diff(as.numeric(idx))) else 1
   if (!is.finite(step) || step == 0) step <- 1
   extended <- tryCatch(
@@ -625,4 +753,54 @@ extend_index <- function(idx, h, call = rlang::caller_env()) {
   # `is.object()` guard: seq.Date() and friends hand back classed vectors with
   # integer storage, and as.integer() would strip the class straight back off.
   if (is.integer(idx) && !is.object(idx)) as.integer(round(extended)) else extended
+}
+# A Date index spaced in whole calendar months: every observation on one day of
+# the month, or every one on the last day of its month, with a typical step of
+# a whole number of months. A month, a quarter and a year are not a fixed
+# number of days, so a median step in days drifts off the calendar within a few
+# steps. Returns `NULL` for any other spacing, which keeps the day step.
+date_month_step <- function(idx) {
+  if (!inherits(idx, "Date") || length(idx) < 2L || anyNA(idx)) {
+    return(NULL)
+  }
+  parts <- as.POSIXlt(idx)
+  month_end <- all(as.POSIXlt(idx + 1)$mday == 1L)
+  if (!month_end && length(unique(parts$mday)) != 1L) {
+    return(NULL)
+  }
+  k <- stats::median(diff(parts$year * 12L + parts$mon))
+  if (!is.finite(k) || k < 1 || k != floor(k)) {
+    return(NULL)
+  }
+  list(k = as.integer(k), month_end = month_end)
+}
+
+# Walk `h` steps of `k` calendar months from `last`. Month ends stay month
+# ends; any other day stays that day, and a step that would land on a day the
+# month lacks (30 February) is refused rather than rolled into the next month,
+# which is what seq.Date() does.
+extend_date_months <- function(last, k, month_end, h, call = rlang::caller_env()) {
+  if (month_end) {
+    parts <- as.POSIXlt(last)
+    following <- parts$year * 12L + parts$mon + k * seq_len(h) + 1L
+    firsts <- as.Date(sprintf("%04d-%02d-01", following %/% 12L + 1900L,
+                              following %% 12L + 1L))
+    return(firsts - 1)
+  }
+  extended <- seq(last, by = paste(k, "months"), length.out = h + 1L)[-1L]
+  day <- as.POSIXlt(last)$mday
+  if (any(as.POSIXlt(extended)$mday != day)) {
+    zuk_abort_capability(
+      c(
+        "Cannot extend a monthly {.cls Date} index on day {day} by {h} step{?s} of {k} month{?s}.",
+        "x" = "A step lands on a day its month does not have.",
+        "i" = "Index the series by month (for example {.fn tsibble::yearmonth}), or by a day every month has."
+      ),
+      capability = "index_type",
+      requested = format(last),
+      supported = "a calendar day every forecast month has",
+      call = call
+    )
+  }
+  extended
 }

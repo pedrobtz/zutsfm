@@ -11,11 +11,111 @@ test_that("batching loops predict_fn, aligned to inputs, when no batch fn", {
   expect_equal(res[[2]][, 2], rep(contexts$b[40], 5))
 })
 
-test_that("batching truncates context to max_context", {
+test_that("batching keeps exactly the last max_context points, either side of it", {
+  seen <- NULL
+  model <- recording_model(function(x) seen <<- x, max_context = 10L)
+  # Straddle the limit: one short of it, at it, and one past it. Distinct
+  # values, so a context that lost or kept one point too many shows.
+  for (n in 9:11) {
+    x <- as.numeric(seq_len(n)) * 3
+    zuk_run_batches(model, list(x), 2L, c(0.1, 0.5, 0.9))
+    expect_identical(seen[[1]], utils::tail(x, min(n, 10L)))
+  }
+})
+
+test_that("missing values are omitted before the forward pass, but not at the end", {
+  seen <- NULL
+  model <- recording_model(function(x) seen <<- x)
+
+  zuk_run_batches(model, list(c(1, NA, 3), c(NA, NA, 5, 6)), c(2L, 2L), 0.5)
+  expect_identical(seen, list(c(1, 3), c(5, 6)))
+
+  # A trailing NA is refused: every route dates a forecast from the last index
+  # row, so forecasting from the last observation would misdate it.
+  seen <- NULL
+  error <- expect_error(
+    zuk_run_batches(model, list(ok = c(1, 2, 3), late = c(1, 2, NA)), c(2L, 2L), 0.5),
+    class = "zuk_error_capability"
+  )
+  expect_identical(error$capability, "context")
+  expect_s3_class(error, "zuk_error_recoverable")
+  expect_null(seen)
+})
+
+test_that("contexts that are not finite numeric vectors are refused", {
+  seen <- NULL
+  model <- recording_model(function(x) seen <<- x)
+  refuse <- function(context) {
+    error <- expect_error(
+      zuk_run_batches(model, list(context), 2L, 0.5),
+      class = "zuk_error_capability"
+    )
+    expect_identical(error$capability, "context")
+  }
+
+  refuse(c(1, Inf))
+  refuse(c(-Inf, 1))
+  refuse(matrix(1:4, 2))
+  refuse("a")
+  # Finite in double precision but not in float32, where every model computes.
+  refuse(c(1, 1e40))
+  refuse(c(-3.5e38, 1))
+  expect_null(seen)
+
+  zuk_run_batches(model, list(c(1, 3e38)), 2L, 0.5)
+  expect_identical(seen, list(c(1, 3e38)))
+})
+
+test_that("a trailing NA is refused on the data-frame route too", {
   model <- zuk_pretrained("stub")
-  model$capabilities$max_context <- 10L
-  res <- zuk_run_batches(model, list(x = 1:100), 2, c(0.1, 0.5, 0.9))
-  expect_equal(res[[1]][, 2], rep(100, 2))  # kept the most recent value
+  on.exit(zuk_unload("stub"), add = TRUE)
+  values <- as.numeric(AirPassengers)
+
+  error <- expect_error(
+    forecast(model, data.frame(t = 1:146, y = c(values, NA, NA)), h = 3,
+             index = "t", target = "y"),
+    class = "zuk_error_capability"
+  )
+  expect_identical(error$capability, "context")
+
+  # A leading NA is still omitted, and the forecast is dated from the last row.
+  lead <- forecast(model, data.frame(t = 1:145, y = c(NA, values)), h = 3,
+                   index = "t", target = "y")
+  plain <- forecast(model, data.frame(t = 2:145, y = values), h = 3,
+                    index = "t", target = "y")
+  expect_identical(as.data.frame(lead), as.data.frame(plain))
+  expect_identical(as.data.frame(lead)$t, 146:148)
+})
+
+test_that("an architecture's output is checked at the engine boundary", {
+  levels <- c(0.1, 0.5, 0.9)
+  contract_of <- function(answer, n = 1L) {
+    model <- recording_model(function(x) NULL, answer = answer)
+    error <- expect_error(
+      zuk_run_batches(model, rep(list(c(1, 2, 3)), n), rep(2L, n), levels),
+      class = "zuk_error_contract"
+    )
+    error$contract
+  }
+  good <- function(h) matrix(rep(c(1, 2, 3), each = h), h)
+
+  with_na <- function(contexts, horizons, quantile_levels) {
+    m <- good(horizons[[1]])
+    m[2, 2] <- NA
+    list(m)
+  }
+  crossing <- function(contexts, horizons, quantile_levels) {
+    m <- good(horizons[[1]])
+    m[1, ] <- c(1, 3, 2)
+    list(m)
+  }
+  short <- function(contexts, horizons, quantile_levels) {
+    list(good(horizons[[1]]))
+  }
+
+  expect_identical(contract_of(with_na), "finite forecasts")
+  expect_identical(contract_of(crossing), "monotone quantiles")
+  expect_identical(contract_of(short, n = 2L), "predict_batch return length")
 })
 
 test_that("a vectorised predict_batch_fn is chunked by batch_size", {

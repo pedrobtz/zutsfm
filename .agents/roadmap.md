@@ -28,7 +28,10 @@ D33; see [zulm is the runtime](#zulm-is-the-runtime-before-010)). Toto has run
 on zulm since Stage 8, Chronos-2 since Stage 9 and TimesFM since Stage 10.
 Stage 11 removed `torch`, so zulm is the only runtime. Stage 12 ran the full
 CI set and found no failure. Stage 7 hardened the release and set
-`Version: 0.1.0`, and the Stage 13 review closes the path to `0.1.0`.
+`Version: 0.1.0`. Stage 13 reviewed the whole package, fixed its five
+blocking findings and the required ones that needed no design decision, and
+recorded the rest with their reasons. Every stage to `0.1.0` is complete:
+r-universe is next, and CRAN is deferred, not dropped.
 
 | Architecture | Current state | `0.1.0` role |
 |---|---|---|
@@ -440,8 +443,8 @@ the tiers.
 | 10 | Run TimesFM 2.5 on zulm with state-tensor decode | full | **Complete** (2026-12-25) |
 | 11 | Remove the `torch` runtime | full | **Complete** (2026-12-25) |
 | 12 | Run the full CI set and fix what it finds | full | **Complete** (2026-12-25) |
-| 7 | Validate all three models and release `0.1.0` | full | Ready to start; documentation alignment outstanding |
-| 13 | Review the whole package | full | Waits for Stage 7 |
+| 7 | Validate all three models and release `0.1.0` | full | **Complete** (2026-12-25, #12) |
+| 13 | Review the whole package | full | **Complete** (2026-12-25, #46) |
 
 ### Stage 0 — Honest baseline
 
@@ -1449,6 +1452,69 @@ run on its merge commit.
 
 **Tests.** Set by the findings: each fix brings the test that fails without
 it.
+
+Close-out on 2026-12-25, reviewing `main` at `8cd8ebf`. `pkg-critical-review`
+ran four passes: code (Posit's critical-code-reviewer), behaviour (scripted
+counterparts: config.json and safetensors written field by field and byte by
+byte, thresholds straddled and equivalent routes compared, against the
+cached real checkpoints), tests (review-testing plus the framework audit: 27
+hand mutations, 10 killed before the fixes) and style. The review filed
+issues #51 to #102, plus #103 split from #32, and it confirmed the earlier
+issues #29 to #32, #34, #49 and #50.
+
+Fixed in this stage, each with a test seen failing first:
+
+- blocking: upstream error text was read as a cli template, so a downloaded
+  file could run R code (#51); Chronos-2's quantile heads crossed and failed
+  the consumer's own call with an internal error (#52); a tsibble with
+  several keys was merged into one series (#53); `predict()` ignored the
+  index of `new_data` (#54); a trailing `NA` misdated every forecast (#55);
+- required, code: Chronos-2 batches depended on neighbours' horizons (#56);
+  grouped rows with an interior `NA` were misaligned (#57); future
+  covariates were used in row order, and `NA` or factor covariates passed
+  (#58); a covariate request to a univariate model was an internal error
+  (#59); Toto and Chronos-2 handles kept double-precision weights (#60);
+  five unclassed failures (#61); parsnip `context_length` (#62); calendar
+  `Date` indices (#64); gappy tsibbles (#65); unpinned arithmetic config
+  fields (#67); tensor dtype (#68); Toto contexts shorter than a patch
+  (#69); tensor shapes for Toto and Chronos-2 (#50);
+- required, tests: #31 (Chronos-2 synthetic weights), #32 (size one byte
+  long and on a plain file), #34 (`max_context` straddled), #49 (a failed
+  construction leaves the LRU unchanged), and #70 to #80.
+
+Deferred, each with the reason it can wait for `0.2.0` or later:
+
+<!-- markdownlint-disable MD013 -->
+| Issue | Finding | Why it can wait |
+| --- | --- | --- |
+| #29, #30 | fuzzing the checkpoint validators, and its reach | a crash oracle on top of what is now tested by value: every pinned config field one at a time (#71), every tensor's name, shape and dtype (#50, #68), malformed JSON and state dicts (#76); zulm fuzzes the bytes themselves |
+| #63 | `...` load options no built-in constructor reads | needs a decision on the consumer surface: a registered constructor may read `config$load_options`, so refusing them means architectures declare what they accept; the cost today is extra resident handles, bounded by the LRU |
+| #66 | the class of a size-mismatched download, and its repair | needs a decision between `consumer-api.md` (external) and the current internal class; the file is refused either way, so no wrong result follows |
+| #103 | SHA-256 of each pinned file | adds a catalogue column, part of `zuk_models()`'s surface; the size, dtype, shape and config checks refuse every same-size corruption the review produced |
+| #84, #86, #87, #88, #97 | questions: a `max_horizon` catalogue column, a horizon guard inside each handle, parsnip quantile predictions, stub ids, `past_xreg()` at fit time | design questions for `0.2.0`; none gives a wrong result on a supported path |
+| #81 to #83, #85, #89 | suggestions: a numeric key's type, a memory-bounded LRU, stale handles after re-registering, mixed-horizon conformance probes, named columns from `zuk_run_batches()` | no wrong forecast: types, memory policy and harness strength |
+| #90 to #95 | test and CI suggestions: `nosuggests`, a coverage floor, failing parity on skips, a shuffled CI run, the TimesFM constructor, a fork test, withr, oracle-free tests, the generator-pin skip | they strengthen checks that pass today; the suite is green under shuffling |
+| #96, #98, #99 | style: `air format`, roxygen that disagrees with behaviour, duplicated helpers | style never blocks a release, and formatting after `0.1.0` keeps this stage's diff readable |
+| #100 to #102 | roll-ups of the noted items for code, tests and style | triage after `0.1.0` |
+<!-- markdownlint-enable MD013 -->
+
+Two decisions taken while fixing, both forward-compatible:
+
+- a `future` frame without an index column is still read in row order, as
+  `?forecast.zuk_model` documents; one with the index is matched on it;
+- a past covariate `NA` is refused rather than dropped, because dropping it
+  shifts the covariate against its target (`contract-v2.md`).
+
+Chronos-2's crossing repair sorts each step over the trained levels, as the
+Toto port does. Upstream `predict_quantiles()` does not sort, and most
+Chronos-2 fixtures cross somewhere on the full grid, so parity now compares
+with the fixture sorted the same way, and a second test compares the raw
+heads with the repair mocked out.
+
+On the branch head, R 4.6.2 on macOS (Apple M1): the default suite under
+`devtools::test(shuffle = TRUE)` and every checkpoint tier
+(`ZUK_RUN_CHECKPOINT_TEST=true`) are green; the counts, `devtools::check()`
+and `--as-cran` are recorded in the pull request.
 
 ---
 

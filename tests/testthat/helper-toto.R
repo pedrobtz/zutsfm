@@ -105,3 +105,41 @@ read_toto_synthetic_fixture <- function(name) {
     simplifyVector = FALSE
   )
 }
+
+# Every binding named `name` that a handle's closures can still reach: the
+# environments of its predict functions and their parents, up to the
+# package namespace.
+closure_bindings <- function(model, name) {
+  found <- list()
+  for (fn in list(model$predict_fn, model$predict_batch_fn)) {
+    env <- environment(fn)
+    while (!identical(env, asNamespace("zutsfm")) && !identical(env, emptyenv()) &&
+           !identical(env, globalenv())) {
+      if (exists(name, envir = env, inherits = FALSE)) {
+        found[[length(found) + 1L]] <- get(name, envir = env, inherits = FALSE)
+      }
+      env <- parent.env(env)
+    }
+  }
+  found
+}
+
+# Each pinned Toto config field, with values that must each be refused on
+# their own (#67, #71). A field whose default is the pinned value is also
+# perturbed to something else, never removed.
+toto_config_perturbations <- function() {
+  list(
+    list("d_model", 128L), list("d_ff", 512L), list("num_heads", 8L),
+    list("num_layers", 8L), list("qk_dim", 32L), list("v_dim", 32L),
+    list("patch_size", 16L), list("num_output_patches", 2L),
+    list("layer_group_size", 2L), list("num_variate_layers_per_group", 2L),
+    list("d_model", 256.5), list("d_model", "256"),
+    list("residual_attn_ratio", 4), list("residual_attn_ratio", "5.1"),
+    list("norm_eps", 0.5), list("norm_eps", 1e-5), list("norm_eps", 0),
+    list("norm_eps", -1e-4), list("norm_eps", "1e-4"), list("norm_eps", c(1e-4, 1e-4)),
+    list("quantiles", c(0.1, 0.5, 0.9)), list("quantiles", seq(0.2, 1, by = 0.1)),
+    list("use_xpos", FALSE), list("per_dim_scale", FALSE), list("pre_norm", FALSE),
+    list("attn_bias", FALSE), list("mlp_bias", TRUE), list("qk_norm", TRUE),
+    list("norm_include_weight", TRUE), list("variate_layer_first", TRUE)
+  )
+}

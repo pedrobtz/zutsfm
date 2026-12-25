@@ -44,6 +44,9 @@ Every architecture supplies \code{predict_fn}, and may additionally supply
 \itemize{
 \item \code{context} — a numeric vector of observed history, \strong{oldest first}, already
 truncated to \code{max_context} and with \code{NA} removed by \code{\link[=zuk_run_batches]{zuk_run_batches()}}.
+The engine refuses a context whose last value is missing, because a
+forecast is dated from the last row, and any value beyond the float32
+range, with a \code{zuk_error_capability} whose \code{capability} is \code{"context"}.
 \item \code{h} — a positive integer horizon.
 \item \code{quantile_levels} — a sorted numeric vector in \verb{(0, 1)}.
 \item Returns a numeric matrix with \code{h} rows and \code{length(quantile_levels)}
@@ -91,11 +94,14 @@ future, and a \strong{future-known covariate} is a non-target with future values
 
 \code{\link[=zuk_run_batches]{zuk_run_batches()}} returns one matrix per \strong{target} row, in the order those
 rows appear. Rows of one task are never split across batches, because a task
-is attended together.
+is attended together. The rows of a task are aligned on their last value, so
+a task of several rows with an \code{NA} after a row's first observation is
+refused rather than shifted; leading \code{NA} are omitted as for any context.
 
 The engine dispatches on the version an architecture declares: a \verb{1.0.0}
 architecture is called with four arguments and \emph{cannot} receive \code{groups}, so
-it can neither break on one nor silently ignore one. \code{predict_fn} is
+it can neither break on one nor silently ignore one. A grouped request for
+such a model is refused with a recoverable \code{zuk_error_capability}. \code{predict_fn} is
 unchanged in both versions and remains the single-series fallback.
 }
 

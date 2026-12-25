@@ -20,5 +20,32 @@
   and the `zuk_reg()` parsnip model for tidymodels.
 * `device` is `NULL`, `"auto"` or `"cpu"`: zulm computes on the CPU. Any
   other value is a classed `zuk_error_device` before anything is downloaded.
+* Chronos-2 sorts each forecast step over its trained quantile levels
+  before taking the requested ones, so intermittent series no longer fail
+  with "crossing predictive quantiles" (#52). A series' forecast no longer
+  depends on the horizons of other series in the same call (#56), and
+  Chronos-2 and Toto handles no longer keep a double-precision copy of the
+  weights, about 213 MB for Chronos-2 Small (#60).
+* Every port checks each tensor's shape and storage type, and each pinned
+  configuration field, when it loads, so an incompatible checkpoint is a
+  `zuk_error_checkpoint` before any handle is cached (#50, #67, #68, #71).
+  Error text from a downloaded file or an upstream package is shown as text
+  and never run as a message template (#51).
+* Input that used to be forecast silently wrong is refused with a
+  recoverable `zuk_error_capability` or `zuk_error_context_length`: a series
+  whose last value is `NA` (#55); in a grouped task, an `NA` after a row's
+  first observation (#57); a `tsibble` with several key variables (use
+  `TSFM()`), duplicated series-and-index rows (#53), or implicit gaps
+  (#65); covariates that are not finite numbers, and a `future` frame whose
+  index does not match the forecast (#58); a Toto context shorter than one
+  32-point patch (#69); a vector `h`, a value beyond the float32 range, or
+  a `zuk_reg()` `context_length` that is not one positive whole number
+  (#61, #62).
+* A `Date` index of whole months, quarters or years is extended by calendar
+  months (#64), and `predict()` on a `zuk_fit()` forecasts each `new_data`
+  row at the step its index names (#54).
+* A covariate request to a univariate model, a handle restored with
+  `readRDS()`, and an out-of-range `options(zuk.max_loaded_models)` raise a
+  classed, recoverable `zuk_error` (#59, #61).
 * Renamed from zukzeit to zutsfm before any release. Function, class and
   option names keep their `zuk` prefix.

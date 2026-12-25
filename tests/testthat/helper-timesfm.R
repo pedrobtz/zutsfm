@@ -41,6 +41,26 @@ timesfm_synthetic_runtime <- function(config = timesfm_synthetic_config(), ...) 
   timesfm_zulm_runtime(config, timesfm_synthetic_weights(config, ...))
 }
 
+# The synthetic runtime as a model handle, so the engine's own truncation can
+# be checked against it. Its max_context is 56: 64 positions less one 8-value
+# output block.
+timesfm_synthetic_model <- function(config = timesfm_synthetic_config()) {
+  runtime <- timesfm_synthetic_runtime(config)
+  new_zuk_model(
+    architecture = "timesfm",
+    config = config,
+    capabilities = timesfm_capabilities(config),
+    predict_fn = function(context, h, quantile_levels) {
+      timesfm_predict_batch(runtime, list(context), h, quantile_levels, config)[[1]]
+    },
+    predict_batch_fn = function(contexts, horizons, quantile_levels, device) {
+      timesfm_predict_batch(runtime, contexts, horizons, quantile_levels, config)
+    },
+    model_id = config$model_id,
+    revision = config$revision
+  )
+}
+
 timesfm_test_config <- function() {
   list(
     architecture = "timesfm",

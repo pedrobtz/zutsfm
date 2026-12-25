@@ -137,7 +137,9 @@ test_that("error = TRUE aborts, error = FALSE reports every problem at once", {
   broken <- conforming_arch(predict_fn = function(context, h, quantile_levels) {
     matrix(0, nrow = h + 1L, ncol = length(quantile_levels))
   })
-  expect_error(zuk_check_architecture(broken, error = TRUE), "contract")
+  error <- expect_error(zuk_check_architecture(broken, error = TRUE),
+                        class = "zuk_error_contract")
+  expect_identical(error$contract, "architecture conformance")
   expect_warning(report <- zuk_check_architecture(broken, error = FALSE), "contract")
   expect_gt(length(failures(report)), 1L)
 })
@@ -207,4 +209,38 @@ test_that("an unseeded session is left unseeded", {
 
   suppressMessages(zuk_check_architecture(arch, error = FALSE))
   expect_false(exists(".Random.seed", envir = globalenv(), inherits = FALSE))
+})
+
+test_that("a constructor's error text is reported as data, never evaluated", {
+  # The harness quotes each failed check's message, which can be an
+  # architecture's own error text, so cli must not read it as a template
+  # (#51).
+  withr::local_envvar(ZUK_TEST_EVAL = NA)
+  for (text in hostile_upstream_text()) {
+    broken <- function(config, weights) stop(text)
+    error <- expect_error(zuk_check_architecture(broken, error = TRUE),
+                          class = "zuk_error_contract")
+    expect_match(conditionMessage(error), text, fixed = TRUE)
+    expect_warning(zuk_check_architecture(broken, error = FALSE),
+                   class = "rlang_warning")
+    expect_not_evaluated()
+  }
+})
+
+test_that("the default conformance context draws no random numbers", {
+  # CRAN asks package functions not to set a seed. The default probe is a
+  # fixed deterministic series instead, so neither set.seed() nor the RNG
+  # is reached, and the caller's RNG state is never touched.
+  trace("set.seed", quote(stop("set.seed() was called")), where = baseenv(),
+        print = FALSE)
+  trace("rnorm", quote(stop("rnorm() was called")), where = asNamespace("stats"),
+        print = FALSE)
+  on.exit({
+    untrace("set.seed", where = baseenv())
+    untrace("rnorm", where = asNamespace("stats"))
+  }, add = TRUE)
+  x <- default_check_context(128L)
+  expect_identical(x, default_check_context(128L))
+  expect_length(x, 128L)
+  expect_true(all(is.finite(x)))
 })

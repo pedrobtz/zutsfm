@@ -38,7 +38,10 @@ unspecified \code{target} is itself inferred from those. A covariate that also
 appears in \code{future} is future-known; one that does not is past-only.}
 
 \item{future}{Data frame of future covariate values, carrying the \code{key}
-column and one column per future-known covariate, with \code{h} rows per series.}
+column and one column per future-known covariate, with \code{h} rows per series.
+If it also carries the \code{index} column, each series' rows are ordered by it
+and must be indexed exactly as the forecast is; without it, rows are read
+in order. Covariates, past and future, must be finite numbers.}
 
 \item{group}{Optional column of \code{new_data} naming the task a series belongs
 to. \code{NULL} gives one task per series, which is the existing behaviour and

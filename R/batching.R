@@ -76,6 +76,14 @@ zuk_check_user_interrupt <- function() {
   invisible(NULL)
 }
 
+# The largest finite float32. Every architecture computes in float32, so a
+# finite double beyond it would become infinite inside the forward pass.
+zuk_float32_max <- 3.4028234663852886e38
+
+# Validate and clean the contexts. Returns them with NA omitted and truncated
+# to `max_context`, and records in the attribute "gapped" which rows had an NA
+# after their first observation: that is harmless for a row forecast alone,
+# but not for a grouped task, whose rows are aligned on their last value.
 validate_batch_contexts <- function(contexts, model, call = rlang::caller_env()) {
   if (!is.list(contexts)) {
     zuk_abort_capability(
@@ -88,11 +96,16 @@ validate_batch_contexts <- function(contexts, model, call = rlang::caller_env())
       call = call
     )
   }
-  lapply(seq_along(contexts), function(i) {
+  labels <- names(contexts) %||% rep("", length(contexts))
+  labels <- ifelse(is.na(labels) | !nzchar(labels), seq_along(contexts),
+                   paste0('"', labels, '"'))
+  gapped <- logical(length(contexts))
+  out <- lapply(seq_along(contexts), function(i) {
     ctx <- contexts[[i]]
+    label <- labels[[i]]
     if (!is.numeric(ctx) || !is.null(dim(ctx))) {
       zuk_abort_capability(
-        "Context {i} must be a numeric vector.",
+        "Context {label} must be a numeric vector.",
         model_id = model$model_id,
         revision = model$revision,
         capability = "context",
@@ -104,7 +117,7 @@ validate_batch_contexts <- function(contexts, model, call = rlang::caller_env())
     ctx <- as.numeric(ctx)
     if (any(is.infinite(ctx))) {
       zuk_abort_capability(
-        "Context {i} contains an infinite value.",
+        "Context {label} contains an infinite value.",
         model_id = model$model_id,
         revision = model$revision,
         capability = "context",
@@ -113,10 +126,25 @@ validate_batch_contexts <- function(contexts, model, call = rlang::caller_env())
         call = call
       )
     }
-    ctx <- ctx[!is.na(ctx)]
-    if (!length(ctx)) {
+    beyond <- is.finite(ctx) & abs(ctx) > zuk_float32_max
+    if (any(beyond)) {
       zuk_abort_capability(
-        "Context {i} has no observed values.",
+        c(
+          "Context {label} contains a value beyond the float32 range.",
+          "i" = "Models compute in float32, where it would be infinite; rescale the series."
+        ),
+        model_id = model$model_id,
+        revision = model$revision,
+        capability = "context",
+        requested = ctx[beyond],
+        supported = c(-zuk_float32_max, zuk_float32_max),
+        call = call
+      )
+    }
+    observed <- !is.na(ctx)
+    if (!any(observed)) {
+      zuk_abort_capability(
+        "Context {label} has no observed values.",
         model_id = model$model_id,
         revision = model$revision,
         capability = "context",
@@ -125,11 +153,32 @@ validate_batch_contexts <- function(contexts, model, call = rlang::caller_env())
         call = call
       )
     }
+    # Every route dates a forecast from the series' last index row, so one
+    # made from an earlier observation would be misdated.
+    if (!observed[[length(ctx)]]) {
+      zuk_abort_capability(
+        c(
+          "Context {label} ends with a missing value.",
+          "i" = "A forecast is dated from the last row, so the last value must be observed.",
+          "i" = "Drop the trailing missing rows, or fill them."
+        ),
+        model_id = model$model_id,
+        revision = model$revision,
+        capability = "context",
+        requested = sum(cumsum(rev(observed)) == 0L),
+        supported = "an observed last value; leading and interior NA are omitted",
+        call = call
+      )
+    }
+    gapped[[i]] <<- !all(observed[seq.int(which.max(observed), length(ctx))])
+    ctx <- ctx[observed]
     if (length(ctx) > model$capabilities$max_context) {
       ctx <- utils::tail(ctx, model$capabilities$max_context)
     }
     ctx
   })
+  attr(out, "gapped") <- gapped
+  out
 }
 
 validate_quantile_matrix <- function(x, h, quantile_levels, model,
@@ -182,6 +231,7 @@ validate_quantile_matrix <- function(x, h, quantile_levels, model,
 # declared capabilities. Everything here is refused before any tensor work, so
 # an unsupported task costs nothing.
 validate_groups <- function(groups, contexts, horizons, model,
+                            gapped = logical(length(contexts)),
                             call = rlang::caller_env()) {
   caps <- model$capabilities
   n <- length(contexts)
@@ -191,18 +241,15 @@ validate_groups <- function(groups, contexts, horizons, model,
                          requested = requested, supported = supported,
                          call = call)
   }
+  # A request for a channel the model lacks, as for any other capability: the
+  # caller can drop the covariates or groups, or choose another model.
   if (!zuk_supports_groups(model)) {
-    zuk_abort_contract(
+    refuse(
       c(
-        "This architecture does not accept grouped inputs.",
-        "i" = "It targets contract {format(model$contract_version)}; grouped inputs need 1.1.0."
+        "This model does not accept covariates or grouped series.",
+        "i" = "Its architecture targets contract {format(model$contract_version)}; grouped inputs need 1.1.0."
       ),
-      architecture = model$architecture,
-      model_id = model$model_id,
-      contract = "grouped inputs",
-      expected = "contract_version >= 1.1.0",
-      actual = format(model$contract_version),
-      call = call
+      "groups", format(model$contract_version), "contract_version >= 1.1.0"
     )
   }
   if (!is.list(groups) || !all(c("id", "target") %in% names(groups))) {
@@ -267,6 +314,21 @@ validate_groups <- function(groups, contexts, horizons, model,
     refuse("Known future values must be exactly as long as the horizon.",
            "future_covariates", wrong, "length(future[[i]]) == horizons[[i]]")
   }
+  # Rows are aligned on their last value, so an NA omitted after a row's first
+  # observation shifts its earlier values against the other rows of its task.
+  # Leading NA keep the alignment. A one-row task has nothing to misalign.
+  rows_per_task <- table(ids)[ids]
+  shifted <- which(gapped & rows_per_task > 1L)
+  if (length(shifted)) {
+    refuse(
+      c(
+        "A grouped task has a missing value after a row's first observation.",
+        "i" = "Its rows are aligned on their last value, so omitting it would shift the row.",
+        "i" = "Fill the gap, or trim the rows to start after it."
+      ),
+      "context", shifted, "no NA after a row's first observation in a grouped task"
+    )
+  }
   groups$id <- ids
   groups
 }
@@ -288,6 +350,27 @@ group_chunks <- function(ids, batch_size) {
   chunks
 }
 
+# Run one call into an architecture. A zulm store does not survive
+# serialisation, so a handle restored with readRDS() fails on its first
+# forward pass; that is the caller's to fix, by loading the model again.
+zuk_call_architecture <- function(model, expr, call = rlang::caller_env()) {
+  tryCatch(expr, zulm_stale_error = function(e) {
+    zuk_abort_capability(
+      c(
+        "This model handle is no longer valid.",
+        "x" = "Its zulm tensors did not survive {.fn saveRDS} or a saved R session.",
+        "i" = "Load the model again with {.fn zuk_pretrained}."
+      ),
+      model_id = model$model_id,
+      revision = model$revision,
+      capability = "model_handle",
+      requested = "a handle restored from a saved session",
+      supported = "a handle loaded in this session",
+      call = call
+    )
+  })
+}
+
 subset_groups <- function(groups, index) {
   list(id = groups$id[index], target = groups$target[index],
        future = groups$future[index])
@@ -295,8 +378,9 @@ subset_groups <- function(groups, index) {
 
 #' Run a model over many series in batches
 #'
-#' Truncates each context to the model's `max_context`, then evaluates the
-#' model. Returns a list, aligned to `contexts`, of `h x length(quantile_levels)`
+#' Omits missing values, truncates each context to the model's `max_context`,
+#' then evaluates the model. A context whose last value is missing is refused,
+#' since a forecast is dated from the last row. Returns a list, aligned to `contexts`, of `h x length(quantile_levels)`
 #' predictive-quantile matrices.
 #'
 #' @param model A `zuk_model`.
@@ -339,6 +423,8 @@ zuk_run_batches <- function(model, contexts, horizons, quantile_levels,
   }
   caps <- model$capabilities
   contexts <- validate_batch_contexts(contexts, model)
+  gapped <- attr(contexts, "gapped")
+  attr(contexts, "gapped") <- NULL
   raw_horizons <- unlist(horizons, use.names = FALSE)
   n <- length(contexts)
   if (n == 0L) {
@@ -376,7 +462,7 @@ zuk_run_batches <- function(model, contexts, horizons, quantile_levels,
   device <- zuk_resolve_device(device %||% model$device)
 
   if (!is.null(groups)) {
-    groups <- validate_groups(groups, contexts, horizons, model)
+    groups <- validate_groups(groups, contexts, horizons, model, gapped)
   } else if (zuk_supports_groups(model)) {
     # A contract-1.1 architecture always receives a `groups` record, so it has
     # one signature rather than two. An ungrouped request is the degenerate
@@ -395,13 +481,13 @@ zuk_run_batches <- function(model, contexts, horizons, quantile_levels,
     }
     for (g in chunks) {
       zuk_check_user_interrupt()
-      res <- if (is.null(groups)) {
+      res <- zuk_call_architecture(model, if (is.null(groups)) {
         model$predict_batch_fn(contexts[g], horizons[g], quantile_levels,
                                device = device)
       } else {
         model$predict_batch_fn(contexts[g], horizons[g], quantile_levels,
                                device = device, groups = subset_groups(groups, g))
-      }
+      })
       # A grouped call answers for its target rows only.
       if (!is.null(groups)) g <- g[groups$target[g]]
       if (!is.list(res) || length(res) != length(g)) {
@@ -440,7 +526,9 @@ zuk_run_batches <- function(model, contexts, horizons, quantile_levels,
     lapply(seq_len(n), function(i) {
       zuk_check_user_interrupt()
       validate_quantile_matrix(
-        model$predict_fn(contexts[[i]], horizons[[i]], quantile_levels),
+        zuk_call_architecture(
+          model, model$predict_fn(contexts[[i]], horizons[[i]], quantile_levels)
+        ),
         horizons[[i]], quantile_levels, model
       )
     })

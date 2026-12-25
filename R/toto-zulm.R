@@ -27,6 +27,31 @@ toto_zulm_store <- function(weights, config) {
       actual = names(weights)
     )
   }
+  # Every shape is checked before any parameter is declared: a store built
+  # from a tensor of the wrong shape loads, and fails only at forecast time
+  # with a zulm shape error (#50). zulm reads a row-major [out, in] tensor
+  # as the array c(in, out), and a 0-d scalar as a length-one vector.
+  spec <- toto_expected_state_spec(config)
+  for (name in names(spec)) {
+    value <- weights[[name]]
+    expected <- as.integer(spec[[name]])
+    actual <- if (is.null(dim(value))) length(value) else rev(as.integer(dim(value)))
+    fits <- if (length(expected)) identical(actual, expected) else
+      is.null(dim(value)) && length(value) == 1L
+    if (!is.double(value) || !fits) {
+      zuk_abort_checkpoint(
+        c(
+          "Tensor {.val {name}} is incompatible with the pinned Toto layout.",
+          "i" = "Expected shape {.val {expected}} of doubles; got shape {.val {actual}} of type {.cls {typeof(value)}}."
+        ),
+        model_id = config$model_id %||% NA_character_,
+        revision = config$revision %||% NA_character_,
+        tensor = name,
+        expected = list(shape = expected, type = "double"),
+        actual = list(shape = actual, type = typeof(value))
+      )
+    }
+  }
   # arrays in zulm's layout, as zulm::zl_safetensors_read() returns them
   w <- weights
   names(w) <- unname(map[names(w)])
@@ -193,6 +218,24 @@ toto_zulm_predict_batch <- function(runtime, contexts, horizons, quantile_levels
   zuk_check_user_interrupt()
   usable <- as.integer(config$context_length %||% 4096L)
   contexts <- lapply(contexts, function(ctx) utils::tail(as.numeric(ctx), usable))
+  # The final context patch is read as fully observed, as the reference does:
+  # training never leaves the end of a context unobserved. A series shorter
+  # than one patch would then have its left padding read as zeros of data, so
+  # it is refused rather than forecast from them.
+  lengths <- vapply(contexts, length, integer(1))
+  if (any(lengths < patch)) {
+    zuk_abort_context_length(
+      c(
+        "Toto needs at least one whole patch of context.",
+        "x" = "Received {.val {lengths[lengths < patch]}} observation{?s}.",
+        "i" = "Supply at least {.val {patch}} observations, or choose another model."
+      ),
+      model_id = config$model_id %||% NA_character_,
+      revision = config$revision %||% NA_character_,
+      requested = lengths[lengths < patch],
+      supported = c(minimum = patch, maximum = usable)
+    )
+  }
   width <- toto_round_up(max(vapply(contexts, length, integer(1))), patch)
   b <- length(contexts)
   values <- matrix(0, b, width)

@@ -9,7 +9,7 @@ R CMD check runs on GitHub Actions through the portfolio's shared
 macOS builder and R-hub:
 
 * macOS (latest), R release
-* Windows (latest), R release
+* Windows (latest), R release and R-devel
 * Ubuntu (latest), R release and R oldrel-1
 * R-devel on Linux in the R-hub containers `clang23`, `ubuntu-clang` and
   `ubuntu-gcc16`
@@ -25,6 +25,11 @@ and locally:
 0 errors | 0 warnings | 1 note
 
 * This is a new submission.
+
+Locally, `devtools::check()` reports 0 errors, 0 warnings and 0 notes. With
+`--as-cran` on the built tarball, the incoming-feasibility WARNING described
+under Dependencies remains until zulm and zurand are on CRAN, beside a NOTE
+that the local HTML Tidy is too old.
 
 ## Dependencies
 

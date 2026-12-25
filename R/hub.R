@@ -155,16 +155,19 @@ zuk_resolve_config <- function(model_id, revision, paths = NULL, record = NULL,
   config <- tryCatch(
     jsonlite_read(config_path),
     error = function(e) {
+      # The parser quotes the file's text, so it is interpolated as data:
+      # as a bullet of its own, cli would evaluate any `{...}` in it (#51).
+      reason <- conditionMessage(e)
       zuk_abort_checkpoint(
         c(
           "The checkpoint configuration is not valid JSON.",
-          "x" = conditionMessage(e)
+          "x" = "{reason}"
         ),
         model_id = model_id,
         revision = revision,
         tensor = "config.json",
         expected = "valid checkpoint configuration",
-        actual = conditionMessage(e),
+        actual = reason,
         call = call
       )
     }

@@ -158,6 +158,9 @@ zuk_fit_data_frame <- function(data, model, target, index, id,
   data[[id]] <- as.character(data[[id]])
   data <- data[order(data[[id]], data[[index]]), , drop = FALSE]
   histories <- split(as.numeric(data[[target]]), data[[id]])
+  # Each series' training index, so predict() can place a new_data row on that
+  # series' own future grid: its last value and its spacing.
+  indices <- split(data[[index]], data[[id]])
 
   structure(
     list(
@@ -166,7 +169,8 @@ zuk_fit_data_frame <- function(data, model, target, index, id,
       index           = index,
       id              = id,
       quantile_levels = quantile_levels,
-      histories       = histories
+      histories       = histories,
+      indices         = indices
     ),
     class = "zuk_fit"
   )
@@ -190,7 +194,11 @@ print.zuk_fit <- function(x, ...) {
 #'
 #' @param object A `zuk_fit`.
 #' @param new_data Future rows to forecast: the `index` (and `id`) columns that
-#'   were used at fit time, one row per horizon to predict.
+#'   were used at fit time. Each row is forecast at the step its index names,
+#'   counted from the end of that series' training index along the training
+#'   spacing, so rows need not be contiguous. A row at or before the end of
+#'   training, off that spacing, or repeating a series and index value is
+#'   refused with a `zuk_error_capability`.
 #' @param ... Unused.
 #' @return A `data.frame` of predictions row-aligned to `new_data`.
 #' @export
@@ -246,16 +254,34 @@ predict.zuk_fit <- function(object, new_data, ...) {
     supported = names(object$histories))
   }
 
-  nd$.row <- seq_len(nrow(nd))
-  nd_sorted <- nd[order(nd[[id]], nd[[index]]), , drop = FALSE]
+  # A row is forecast at the step its index names, not at its rank: the k-th
+  # row used to get step k whatever its index, so a gap between training and
+  # new_data was scored against the wrong steps.
+  duplicated_rows <- duplicated(nd[c(id, index)])
+  if (any(duplicated_rows)) {
+    zuk_abort_capability(
+      "{.arg new_data} has more than one row for some series and index value.",
+      model_id = object$model$model_id,
+      revision = object$model$revision,
+      capability = "index_duplicates",
+      requested = sum(duplicated_rows),
+      supported = "one row per series and index value"
+    )
+  }
 
-  ids <- unique(nd_sorted[[id]])
-  histories <- object$histories[ids]
-  future_index <- split(nd_sorted[[index]], nd_sorted[[id]])
+  ids <- sort(unique(nd[[id]]))
+  step <- integer(nrow(nd))
+  future_index <- stats::setNames(vector("list", length(ids)), ids)
+  for (key in ids) {
+    rows <- which(nd[[id]] == key)
+    placed <- place_on_grid(object, key, nd[[index]][rows])
+    step[rows] <- placed$step
+    future_index[[key]] <- placed$grid
+  }
 
   fc <- zuk_infer(
     object$model,
-    histories = histories,
+    histories = object$histories[ids],
     future_index = future_index,
     quantile_levels = object$quantile_levels,
     key_name = id,
@@ -263,10 +289,73 @@ predict.zuk_fit <- function(object, new_data, ...) {
     target = object$target
   )
 
+  # The forecast holds each series' steps 1..h in `ids` order.
+  horizons <- lengths(future_index)
+  offset <- stats::setNames(cumsum(c(0L, horizons))[seq_along(ids)], ids)
   cols <- zuk_quantile_columns(fc)
-  cols$.row <- nd_sorted$.row
-  cols <- cols[order(cols$.row), , drop = FALSE]
-  cols$.row <- NULL
+  cols <- cols[offset[nd[[id]]] + step, , drop = FALSE]
   rownames(cols) <- NULL
   cols
+}
+
+# Place one series' requested index values on its future grid: the training
+# index extended by its own spacing, exactly as forecast() extends it. Returns
+# each value's step and the grid up to the furthest step asked for.
+place_on_grid <- function(object, key, wanted, call = rlang::caller_env()) {
+  observed <- object$indices[[key]]
+  last <- observed[[length(observed)]]
+  refuse <- function(message, requested) {
+    zuk_abort_capability(
+      message,
+      model_id = object$model$model_id,
+      revision = object$model$revision,
+      capability = "future_index",
+      requested = requested,
+      supported = "future steps of the series' training index",
+      call = call,
+      .envir = parent.frame()
+    )
+  }
+  # A first guess at the furthest step from the typical spacing, then doubled
+  # while a requested value still lies beyond the grid. Calendar spacings are
+  # not a fixed number of days, so the guess can fall a little short.
+  spacing <- if (length(observed) >= 2L) {
+    stats::median(diff(as.numeric(observed)))
+  } else {
+    1
+  }
+  reach <- suppressWarnings(
+    (max(as.numeric(wanted), na.rm = TRUE) - as.numeric(last)) / spacing
+  )
+  size <- max(length(wanted), if (is.finite(reach)) ceiling(reach) else 0, 1)
+  for (attempt in 1:4) {
+    grid <- extend_index(observed, size, call = call)
+    step <- match(wanted, grid)
+    beyond <- is.na(step) & !is.na(wanted) &
+      tryCatch(wanted > grid[[size]], error = function(e) FALSE)
+    if (!any(beyond)) break
+    size <- size * 2L
+  }
+  if (anyNA(step)) {
+    early <- is.na(step) & !is.na(wanted) &
+      tryCatch(wanted <= last, error = function(e) FALSE)
+    if (any(early)) {
+      refuse(
+        c(
+          "{.arg new_data} asks for index values at or before the end of training.",
+          "x" = "Series {.val {key}} was fitted up to {.val {format(last)}}."
+        ),
+        format(wanted[early])
+      )
+    }
+    refuse(
+      c(
+        "{.arg new_data} has index values that are not future steps of the series.",
+        "x" = "Series {.val {key}}: {.val {format(wanted[is.na(step)])}}.",
+        "i" = "Each value must lie on the training index's spacing after {.val {format(last)}}."
+      ),
+      format(wanted[is.na(step)])
+    )
+  }
+  list(step = step, grid = grid[seq_len(max(step))])
 }

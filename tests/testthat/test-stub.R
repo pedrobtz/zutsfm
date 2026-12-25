@@ -19,6 +19,7 @@ test_that("stub handles constant and degenerate context", {
   q <- stub_predict_batch(rep(7, 10), h = 3, quantile_levels = c(0.1, 0.5, 0.9))
   expect_true(all(is.finite(q)))
   expect_equal(q[, 2], rep(7, 3))
-  expect_error(stub_predict_batch(numeric(0), h = 2, quantile_levels = 0.5),
-               "at least one")
+  error <- expect_error(stub_predict_batch(numeric(0), h = 2, quantile_levels = 0.5),
+                        class = "zuk_error_capability")
+  expect_identical(error$capability, "context")
 })

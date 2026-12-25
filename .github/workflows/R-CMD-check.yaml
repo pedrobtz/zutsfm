@@ -40,3 +40,11 @@ jobs:
       # binaries instead of building them: clang23's flang cannot build
       # quadprog with the flags its image passes (.github/ci-binaries.R).
       pre-install: Rscript .github/ci-binaries.R
+      # r-actions' default runners plus Windows R-devel, which no other leg
+      # covers and CRAN checks (full profile only).
+      runners: >-
+        [{"os": "macos-latest", "r": "release"},
+         {"os": "windows-latest", "r": "release"},
+         {"os": "windows-latest", "r": "devel"},
+         {"os": "ubuntu-latest", "r": "release"},
+         {"os": "ubuntu-latest", "r": "oldrel-1"}]
