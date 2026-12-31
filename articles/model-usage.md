@@ -1,0 +1,332 @@
+# Using the three supported models
+
+This vignette walks the three supported architectures end to end: what
+they are, how to forecast with them, how capabilities decide what you
+may ask, and what Chronos-2 can do that the others cannot.
+
+Chunks are not evaluated when the vignette is built, because doing so
+would download about 1.5 GB of weights. Every output below was produced
+by running the code exactly as written, on the CPU, in the order it
+appears, and is pasted unedited.
+
+## What is available
+
+[`zuk_models()`](https://pedrobtz.github.io/zutsfm/reference/zuk_models.md)
+is offline and static. It never fetches a config or a weight file, so
+you can compare cost and capability before committing to a download.
+
+``` r
+
+library(zutsfm)
+
+zuk_models()[, c("model_id", "architecture", "max_context", "n_params",
+                 "size_bytes", "cached")]
+#>                          model_id architecture max_context  n_params size_bytes
+#> 1 google/timesfm-2.5-200m-pytorch      timesfm       16256 231289280  925181104
+#> 2                amazon/chronos-2     chronos2        8192 119477664  477930472
+#> 3       autogluon/chronos-2-small     chronos2        8192  27934624  111749048
+#> 4             Datadog/Toto-2.0-4m        toto2        4096   4144456   16582848
+#>   cached
+#> 1   TRUE
+#> 2   TRUE
+#> 3   TRUE
+#> 4   TRUE
+```
+
+The three architectures are complementary rather than ranked. TimesFM
+has by far the longest context. Toto is 56x smaller than TimesFM and the
+natural default for CPU work. Chronos-2 is the only one that accepts
+covariates, and it comes in two sizes: `autogluon/chronos-2-small` is
+the same model at a quarter of the parameters, with every input mode of
+the full one.
+
+``` r
+
+zuk_models()[, c("architecture", "multivariate", "past_covariates",
+                 "future_covariates")]
+#>   architecture multivariate past_covariates future_covariates
+#> 1      timesfm        FALSE           FALSE             FALSE
+#> 2     chronos2         TRUE            TRUE              TRUE
+#> 3     chronos2         TRUE            TRUE              TRUE
+#> 4        toto2        FALSE           FALSE             FALSE
+```
+
+Those flags describe executable behaviour, not intent. A `TRUE` means
+there is a code path with fixtures behind it.
+
+## A forecast
+
+Hand [`forecast()`](https://generics.r-lib.org/reference/forecast.html)
+a data frame and name the index and target columns. Nothing optional is
+required for this route — no `tsibble`, no `tidymodels`.
+
+``` r
+
+set.seed(20260905)
+n <- 240
+t <- seq_len(n)
+series <- data.frame(
+  day = seq(as.Date("2024-01-01"), by = "day", length.out = n),
+  demand = 500 + 1.2 * t + 60 * sin(t * 2 * pi / 7) + rnorm(n, 0, 12)
+)
+
+model <- zuk_pretrained("Datadog/Toto-2.0-4m")
+fc <- forecast(model, series, h = 14, index = "day", target = "demand",
+               quantile_levels = c(0.1, 0.5, 0.9))
+head(as.data.frame(fc)[, c("day", ".mean")], 4)
+#>          day    .mean
+#> 1 2024-08-28 800.9774
+#> 2 2024-08-29 760.7403
+#> 3 2024-08-30 732.6268
+#> 4 2024-08-31 747.5361
+```
+
+The future index comes back as `Date`, the type it went in as. An index
+is extended in its own units, so a `yearmonth` panel returns `yearmonth`
+and an hourly `POSIXct` panel returns `POSIXct` — the result joins
+straight back onto the data it came from.
+
+Swapping the checkpoint changes nothing else. On the same series:
+
+``` r
+
+#  Toto 2.0 4M       800.98  760.74  732.63  747.54
+#  Chronos-2 Small   811.28  769.59  741.05  756.51
+#  Chronos-2         815.58  769.38  734.68  746.35
+#  TimesFM 2.5       805.94  765.69  733.85  750.59
+```
+
+## Capabilities decide what you may ask
+
+Every checkpoint carries a capability record, and the engine checks a
+request against it *before* any download or tensor work.
+
+``` r
+
+model <- zuk_pretrained("amazon/chronos-2")
+zuk_capabilities(model)
+#> <zuk_capabilities>
+#>   architecture:      chronos2
+#>   max_context:       8192        max_horizon: 1024
+#>   quantiles:         native        levels: 0.01, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 0.99
+#>   multivariate:      TRUE        samples:   FALSE
+#>   past_covariates:   TRUE        future_covariates: TRUE
+#>   static_covariates: FALSE        fine_tunable: FALSE
+#>   license:           Apache-2.0
+```
+
+Chronos-2 emits 21 trained quantile levels and Chronos-2 Small 13;
+TimesFM and Toto emit nine. Asking for a level a checkpoint was not
+trained on is refused, with the supported set in the message:
+
+``` r
+
+forecast(model, series, h = 14, index = "day", target = "demand",
+         quantile_levels = c(0.1, 0.123, 0.9))
+#> Error in `zuk_infer()`:
+#> ! The checkpoint does not emit every requested quantile level.
+#> ✖ Unsupported: 0.123.
+#> ℹ Supported levels: 0.01, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45,
+#>   0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, …, 0.95, and 0.99.
+```
+
+Failures are classed, so a caller can branch on them without matching
+message text. See
+[`` ?`zuk-conditions` ``](https://pedrobtz.github.io/zutsfm/reference/zuk-conditions.md).
+
+## Covariates
+
+Chronos-2 accepts series that inform a forecast without being forecast
+themselves. Name them with `covariates`, and supply their future values
+in a separate frame when you know them.
+
+Here demand carries an irregular promotion effect — irregular on
+purpose, because nothing in the target’s own seasonality predicts it:
+
+``` r
+
+set.seed(11)
+promo <- as.numeric(runif(n) < 0.15)
+panel <- data.frame(
+  store = "flagship",
+  day = series$day,
+  demand = 500 + 1.2 * t + 40 * sin(t * 2 * pi / 7) + 150 * promo + rnorm(n, 0, 8),
+  promo = promo
+)
+
+future_days <- seq(max(panel$day) + 1, by = "day", length.out = 10)
+planned <- data.frame(store = "flagship", day = future_days,
+                      promo = c(0, 0, 1, 1, 0, 0, 0, 1, 0, 0))
+
+informed <- forecast(model, panel, h = 10, index = "day", key = "store",
+                     target = "demand", covariates = "promo", future = planned)
+blind <- forecast(model, panel, h = 10, index = "day", key = "store",
+                  target = "demand")
+```
+
+Comparing the two shows what the covariate contributed:
+
+``` r
+
+lift <- data.frame(
+  day = future_days,
+  promo = planned$promo,
+  informed = round(as.data.frame(informed)$.mean, 1),
+  blind = round(as.data.frame(blind)$.mean, 1)
+)
+lift$lift <- round(lift$informed - lift$blind, 1)
+lift
+
+c(promo_days = mean(lift$lift[lift$promo == 1]),
+  ordinary_days = mean(lift$lift[lift$promo == 0]),
+  true_effect = unname(coef(lm(demand ~ t + sin(t * 2 * pi / 7) + promo,
+                               data = panel))[["promo"]]))
+```
+
+``` r
+
+#>           day promo informed blind  lift
+#> 1  2024-08-28     0    796.3 810.7 -14.4
+#> 2  2024-08-29     0    773.3 773.2   0.1
+#> 3  2024-08-30     1    854.8 752.8 102.0
+#> 4  2024-08-31     1    887.4 762.5 124.9
+#> 5  2024-09-01     0    796.4 795.1   1.3
+#> 6  2024-09-02     0    834.5 819.1  15.4
+#> 7  2024-09-03     0    830.6 829.4   1.2
+#> 8  2024-09-04     1    950.5 814.1 136.4
+#> 9  2024-09-05     0    769.7 781.0 -11.3
+#> 10 2024-09-06     0    766.5 761.2   5.3
+#>
+#>    promo_days ordinary_days   true_effect
+#>   121.1000000    -0.3428571   149.6941685
+```
+
+Told about a promotion, the model raises those three days by 121 on
+average and leaves the other seven where they were. The effect built
+into the series is 150, so it recovers about four fifths of it from a
+single binary column and no other guidance.
+
+Do not read the naive contrast as the target here. Differencing
+promotion days against ordinary ones gives 117, close enough to the
+model’s 121 to look like a match, but promotions land unevenly across a
+rising trend and a weekly cycle, so that number is biased downwards. The
+regression above conditions on both and recovers 149.7 against a true
+150. A covariate example is only as honest as the baseline it is scored
+against.
+
+A covariate earns its keep when it carries information the target’s own
+history does not. Running the same example with a strictly *periodic*
+promotion instead moves the forecast by only a point or two, because a
+fourteen-day cycle is already visible in the target and the model has
+been reading it all along.
+
+A covariate whose future you do not know is still useful — omit it from
+`future` and it is treated as past-only. The distinction is inferred, so
+there is nothing extra to declare.
+
+Asking a checkpoint that cannot do this is refused, and says why:
+
+``` r
+
+forecast(zuk_pretrained("Datadog/Toto-2.0-4m"), panel, h = 10, index = "day",
+         key = "store", target = "demand", covariates = "promo",
+         future = planned)
+#> Error in `zuk_run_batches()`:
+#> ! This architecture does not accept grouped inputs.
+#> ℹ It targets contract 1.0.0; grouped inputs need 1.1.0.
+```
+
+## Cross-series learning
+
+By default each series in a panel is forecast on its own, so a result
+depends on that series and the checkpoint, not on what else shared the
+call. Naming a column with `group` opts in to letting series inform one
+another.
+
+The panel above holds one store, and a task of one series is
+indistinguishable from no task at all, so give it a second store in the
+same region:
+
+``` r
+
+regional <- rbind(
+  transform(panel, region = "north"),
+  transform(panel, store = "outlet", region = "north",
+            demand = 0.6 * demand + rnorm(n, 0, 8))
+)
+
+forecast(model, regional, h = 10, index = "day", key = "store",
+         target = "demand", group = "region")
+#> <zuk_forecast> of "demand"
+#> 2 series x horizon, quantile levels 0.1, 0.5, and 0.9
+#>       store        day    .mean .distribution
+#> 1  flagship 2024-08-28 811.0507   quantile[3]
+#> 2  flagship 2024-08-29 773.2557   quantile[3]
+#> 3  flagship 2024-08-30 752.9867   quantile[3]
+#> 4  flagship 2024-08-31 762.2867   quantile[3]
+#> 5  flagship 2024-09-01 795.1324   quantile[3]
+#> 6  flagship 2024-09-02 819.1032   quantile[3]
+#> 7  flagship 2024-09-03 829.3948   quantile[3]
+#> 8  flagship 2024-09-04 814.4242   quantile[3]
+#> 9  flagship 2024-09-05 781.2212   quantile[3]
+#> 10 flagship 2024-09-06 761.3931   quantile[3]
+```
+
+The print stops at ten rows;
+[`as.data.frame()`](https://rdrr.io/r/base/as.data.frame.html) returns
+all twenty.
+
+Series sharing a `region` value then form one task. This needs a
+checkpoint declaring `multivariate`, since a task with several series
+has several targets.
+
+## The tidyverts
+
+[`TSFM()`](https://pedrobtz.github.io/zutsfm/reference/TSFM.md) composes
+inside
+[`fabletools::model()`](https://fabletools.tidyverts.org/reference/model.html)
+next to any other model definition, and regressors use fable’s own
+vocabulary:
+
+``` r
+
+library(fabletools)
+
+history_tsbl <- tsibble::as_tsibble(panel, key = store, index = day)
+future_tsbl <- tsibble::as_tsibble(planned, key = store, index = day)
+
+fits <- model(
+  history_tsbl,
+  chronos = TSFM(demand ~ xreg(promo), model_id = "amazon/chronos-2"),
+  arima = fable::ARIMA(demand ~ promo)
+)
+forecast(fits, new_data = future_tsbl)
+```
+
+`xreg()` marks a regressor whose future values arrive in `new_data`;
+`past_xreg()` marks one with no future. Note that `fabletools` evaluates
+one key at a time, so this route gives covariates but not cross-series
+learning — for that, use the batched
+[`forecast()`](https://generics.r-lib.org/reference/forecast.html) route
+above.
+
+## Lifecycle
+
+Checkpoints are downloaded once and reused.
+[`zuk_download()`](https://pedrobtz.github.io/zutsfm/reference/zuk_download.md)
+prefetches without constructing anything,
+[`zuk_cache_status()`](https://pedrobtz.github.io/zutsfm/reference/zuk_cache_status.md)
+separates what is on disk from what is resident in the session, and
+[`zuk_unload()`](https://pedrobtz.github.io/zutsfm/reference/zuk_unload.md)
+frees the latter without deleting the former.
+
+``` r
+
+zuk_download("Datadog/Toto-2.0-4m")
+zuk_cache_status()
+zuk_unload()
+```
+
+Handle reuse is bounded by `options(zuk.max_loaded_models)`, so
+forecasting a wide panel loads a checkpoint once rather than once per
+series.
