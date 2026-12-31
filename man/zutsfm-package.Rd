@@ -11,6 +11,7 @@ Runs open time-series foundation models natively in 'R'. It provides a pretraine
 \seealso{
 Useful links:
 \itemize{
+  \item \url{https://pedrobtz.github.io/zutsfm/}
   \item \url{https://github.com/pedrobtz/zutsfm}
   \item Report bugs at \url{https://github.com/pedrobtz/zutsfm/issues}
 }
