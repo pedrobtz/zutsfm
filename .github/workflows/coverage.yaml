@@ -2,7 +2,8 @@
 # weight tests run here on zulm; the checkpoint parity gates run in
 # models.yaml instead.
 on:
-  pull_request:
+  # Main only, weekly and on demand: no pull request runs coverage
+  # (maintainer, 2026-12-31).
   # Weekly on main rather than on every push to it, and on demand; the
   # badge follows (README, "Pushes to main").
   # zutsfm's slot in the portfolio's weekend window (ci.md): Sunday 15:xx UTC.
